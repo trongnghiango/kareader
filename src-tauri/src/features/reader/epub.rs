@@ -3,6 +3,7 @@
 //! Ảnh bên trong XHTML được inline thành `data:` URL để webview hiển thị được
 //! (XHTML dùng đường dẫn tương đối, không truy cập được từ app).
 
+use super::session;
 use crate::{ReaderChapter, ReaderTocItem};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
@@ -49,6 +50,9 @@ pub fn open(path: &Path, fallback_title: &str) -> Result<EpubOpen, String> {
     ));
     let first_chapter_html = inline_resources(&raw_html, &mut doc);
 
+    // Giữ phiên đọc: lần chuyển chương tới không phải mở lại zip + OPF + TOC.
+    session::store_epub(path, total_chapters, doc);
+
     Ok(EpubOpen {
         title,
         author,
@@ -59,14 +63,28 @@ pub fn open(path: &Path, fallback_title: &str) -> Result<EpubOpen, String> {
 }
 
 pub fn chapter(path: &Path, chapter_index: usize) -> Result<ReaderChapter, String> {
+    // Cache hit: dùng lại phiên đã mở, chỉ đổi chương trong bộ nhớ.
+    if let Some(hit) = session::epub_chapter(path, chapter_index, |doc, index, total| {
+        let target = clamp_chapter(index, total);
+        doc.set_current_chapter(target);
+        let (raw_html, _) = doc.get_current_str().unwrap_or_else(|| (
+            "<p>Không có nội dung cho chương này.</p>".to_string(),
+            String::new(),
+        ));
+        let html = inline_resources(&raw_html, doc);
+        ReaderChapter {
+            chapter_index: target,
+            title: format!("Chương {}/{}", target + 1, total),
+            html,
+        }
+    }) {
+        return Ok(hit);
+    }
+
     let mut doc = EpubDoc::new(path).map_err(|e| format!("Không thể mở sách EPUB: {:?}", e))?;
     let num_chapters = doc.get_num_chapters();
     // CHAR-BUG B7: index vượt biên âm thầm rơi về chương 0 thay vì báo lỗi.
-    let target_idx = if chapter_index < num_chapters {
-        chapter_index
-    } else {
-        0
-    };
+    let target_idx = clamp_chapter(chapter_index, num_chapters);
     doc.set_current_chapter(target_idx);
 
     let (raw_html, _) = doc.get_current_str().unwrap_or_else(|| (
@@ -75,12 +93,23 @@ pub fn chapter(path: &Path, chapter_index: usize) -> Result<ReaderChapter, Strin
     ));
     let html = inline_resources(&raw_html, &mut doc);
 
-    Ok(ReaderChapter {
+    let chapter = ReaderChapter {
         chapter_index: target_idx,
         title: format!("Chương {}/{}", target_idx + 1, num_chapters),
         html,
-    })
+    };
+    session::store_epub(path, num_chapters, doc);
+    Ok(chapter)
 }
+
+fn clamp_chapter(index: usize, total: usize) -> usize {
+    if index < total {
+        index
+    } else {
+        0
+    }
+}
+
 
 fn flatten_toc<R: Read + Seek>(
     doc: &EpubDoc<R>,

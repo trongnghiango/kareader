@@ -1,0 +1,106 @@
+//! Phiên đọc đang mở, để chuyển chương/trang không phải mở lại file nén.
+//!
+//! Trước đây mỗi `get_book_chapter` gọi `EpubDoc::new()` hoặc mở lại zip CBZ:
+//! với EPUB là parse container + OPF + TOC + central directory của zip, lặp lại
+//! ở **mỗi lần lật chương**. Cache một phiên (một sách) là đủ, vì UI chỉ đọc
+//! một sách tại một thời điểm.
+//!
+//! Vì sao là static chứ không nằm trong `AppState`: các command chạy trong
+//! `spawn_blocking` không mang được `tauri::State` vào closure, và cache này
+//! thuần kỹ thuật (giống `metadata_cache`/`pdf_info_cache`), không phải cấu
+//! hình. Khoá theo đường dẫn file: mở sách khác thì thay phiên.
+
+use crate::ReaderChapter;
+use epub::doc::EpubDoc;
+use std::fs::File;
+use std::io::BufReader;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+
+type EpubSession = EpubDoc<BufReader<File>>;
+
+pub enum Session {
+    Epub {
+        path: PathBuf,
+        total: usize,
+        doc: Box<EpubSession>,
+    },
+    Cbz {
+        path: PathBuf,
+        names: Vec<String>,
+        archive: Box<zip::ZipArchive<File>>,
+    },
+}
+
+fn slot() -> &'static Mutex<Option<Session>> {
+    static SESSION: OnceLock<Mutex<Option<Session>>> = OnceLock::new();
+    SESSION.get_or_init(|| Mutex::new(None))
+}
+
+fn same_file(session_path: &Path, path: &Path) -> bool {
+    session_path == path
+}
+
+/// Lưu phiên EPUB (sau khi đã mở ở `epub::open` hoặc `epub::chapter`).
+pub fn store_epub(path: &Path, total: usize, doc: EpubSession) {
+    if let Ok(mut guard) = slot().lock() {
+        *guard = Some(Session::Epub {
+            path: path.to_path_buf(),
+            total,
+            doc: Box::new(doc),
+        });
+    }
+}
+
+/// Lưu phiên CBZ.
+pub fn store_cbz(path: &Path, names: Vec<String>, archive: zip::ZipArchive<File>) {
+    if let Ok(mut guard) = slot().lock() {
+        *guard = Some(Session::Cbz {
+            path: path.to_path_buf(),
+            names,
+            archive: Box::new(archive),
+        });
+    }
+}
+
+/// Đọc một chương EPUB từ phiên đang mở. `None` = cache miss (gọi nơi khác mở).
+pub fn epub_chapter(
+    path: &Path,
+    index: usize,
+    read_chapter: impl FnOnce(&mut EpubSession, usize, usize) -> ReaderChapter,
+) -> Option<ReaderChapter> {
+    let mut guard = slot().lock().ok()?;
+    match guard.as_mut() {
+        Some(Session::Epub {
+            path: session_path,
+            total,
+            doc,
+        }) if same_file(session_path, path) => Some(read_chapter(doc.as_mut(), index, *total)),
+        _ => None,
+    }
+}
+
+/// Đọc một trang CBZ từ phiên đang mở. `None` = cache miss.
+pub fn cbz_page(
+    path: &Path,
+    index: usize,
+    read_page: impl FnOnce(&mut zip::ZipArchive<File>, &[String], usize) -> Result<ReaderChapter, String>,
+) -> Option<Result<ReaderChapter, String>> {
+    let mut guard = slot().lock().ok()?;
+    match guard.as_mut() {
+        Some(Session::Cbz {
+            path: session_path,
+            names,
+            archive,
+        }) if same_file(session_path, path) => Some(read_page(archive.as_mut(), names, index)),
+        _ => None,
+    }
+}
+
+/// Đóng phiên (dùng cho test và khi cần giải phóng file handle).
+#[allow(dead_code)]
+pub fn clear() {
+    if let Ok(mut guard) = slot().lock() {
+        *guard = None;
+    }
+}

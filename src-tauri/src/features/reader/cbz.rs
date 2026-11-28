@@ -4,6 +4,7 @@
 //! của reader; nhát sau sẽ chuyển sang custom protocol (xem
 //! `docs/audit/2026-11-26-codebase-audit.md`, mục 3.4).
 
+use super::session;
 use crate::{ReaderChapter, ReaderTocItem};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
@@ -33,8 +34,11 @@ pub fn open(path: &Path) -> Result<CbzOpen, String> {
         });
     }
 
-    let first_name = &names[0];
-    let html = page_html(&mut archive, first_name)?;
+    let first_name = names[0].clone();
+    let html = page_html(&mut archive, &first_name)?;
+
+    // Giữ phiên: lần sang trang sau không phải mở lại zip + quét tên ảnh.
+    session::store_cbz(path, names, archive);
 
     Ok(CbzOpen {
         total_pages,
@@ -44,25 +48,46 @@ pub fn open(path: &Path) -> Result<CbzOpen, String> {
 }
 
 pub fn chapter(path: &Path, chapter_index: usize) -> Result<ReaderChapter, String> {
+    if let Some(hit) = session::cbz_page(path, chapter_index, |archive, names, index| {
+        let target = clamp_page(index, names.len());
+        let Some(name) = names.get(target) else {
+            return Err("Không tìm thấy trang ảnh yêu cầu".to_string());
+        };
+        let html = page_html(archive, name)?;
+        Ok(ReaderChapter {
+            chapter_index: target,
+            title: format!("Trang {}/{}", target + 1, names.len()),
+            html,
+        })
+    }) {
+        return hit;
+    }
+
     let mut archive = open_archive(path)?;
     let names = image_names(&archive);
     // CHAR-BUG B7: index vượt biên âm thầm rơi về trang 0.
-    let target_idx = if chapter_index < names.len() {
-        chapter_index
-    } else {
-        0
-    };
+    let target_idx = clamp_page(chapter_index, names.len());
 
     let Some(target_name) = names.get(target_idx) else {
         return Err("Không tìm thấy trang ảnh yêu cầu".to_string());
     };
     let html = page_html(&mut archive, target_name)?;
 
-    Ok(ReaderChapter {
+    let chapter = ReaderChapter {
         chapter_index: target_idx,
         title: format!("Trang {}/{}", target_idx + 1, names.len()),
         html,
-    })
+    };
+    session::store_cbz(path, names, archive);
+    Ok(chapter)
+}
+
+fn clamp_page(index: usize, total: usize) -> usize {
+    if index < total {
+        index
+    } else {
+        0
+    }
 }
 
 fn open_archive(path: &Path) -> Result<zip::ZipArchive<File>, String> {

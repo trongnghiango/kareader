@@ -213,3 +213,40 @@ fn char_prepare_for_send_md_sanitises_the_filename() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn bench_reader_session_cache() {
+    // Đo hiệu quả của phiên đọc đang mở (C1): lần đầu mở file, lần sau chỉ đổi
+    // chương/trang trong bộ nhớ. Không assert thời gian (máy khác nhau), chỉ in
+    // số và khẳng định nội dung không đổi.
+    let epub = resolve_test_file("Ghi chép mới.epub");
+    let cbz = resolve_test_file("Sam and Lucky 1 - The Perfect Pet.cbz");
+
+    if let Some(path) = epub {
+        crate::features::reader::session::clear();
+        let t0 = std::time::Instant::now();
+        let a = get_book_chapter_blocking(path.clone(), 0).unwrap();
+        let cold = t0.elapsed();
+
+        let t1 = std::time::Instant::now();
+        let b = get_book_chapter_blocking(path, 0).unwrap();
+        let warm = t1.elapsed();
+
+        println!("EPUB chapter: cold {:?} / warm {:?}", cold, warm);
+        assert_eq!(a.html, b.html, "cache không được đổi nội dung chương");
+    }
+
+    if let Some(path) = cbz {
+        crate::features::reader::session::clear();
+        let t0 = std::time::Instant::now();
+        let a = get_book_chapter_blocking(path.clone(), 1).unwrap();
+        let cold = t0.elapsed();
+
+        let t1 = std::time::Instant::now();
+        let b = get_book_chapter_blocking(path, 1).unwrap();
+        let warm = t1.elapsed();
+
+        println!("CBZ page: cold {:?} / warm {:?}", cold, warm);
+        assert_eq!(a.html, b.html, "cache không được đổi nội dung trang");
+    }
+}
