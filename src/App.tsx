@@ -1,13 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
-import {
-  exportMarkdownToEpub,
-  importFileToLibrary,
-  openBookReader,
-  readTextFile,
-  saveMarkdownFile,
-} from './shared/ipc';
-import { open, save } from '@tauri-apps/plugin-dialog';
+import { importFileToLibrary, openBookReader, readTextFile } from './shared/ipc';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { CornerHUD } from './features/hud/CornerHUD';
 import type { EditorViewRef } from './components/EditorView';
@@ -20,12 +13,8 @@ import { useKindle } from './features/sync/useKindle';
 import { KualInstallModal } from './features/kual/KualInstallModal';
 import { useKual } from './features/kual/useKual';
 import { useLibrary } from './features/library/useLibrary';
-import {
-  AppSettings,
-  BookMetadata,
-  EditorDocument,
-  ReaderSession,
-} from './types';
+import { useDocument } from './features/document/useDocument';
+import { AppSettings, BookMetadata, ReaderSession } from './types';
 import { CheckCircle2, AlertCircle, X, Upload } from 'lucide-react';
 
 // CodeMirror 6 + markdown parser ~ nửa bundle. Chỉ tải khi thật sự mở editor
@@ -40,8 +29,6 @@ export const App: React.FC = () => {
   useOmarchyTheme();
 
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [savingDoc, setSavingDoc] = useState(false);
-  const [saveStatus, setSaveStatus] = useState<string>('Tài liệu mới');
 
   // Font size state
   const [fontSize, setFontSize] = useState<number>(() => {
@@ -64,23 +51,6 @@ export const App: React.FC = () => {
   const [readingSession, setReadingSession] = useState<ReaderSession | null>(null);
 
   // Active Document in Editor (directly bound to disk file when opened)
-  const [currentDoc, setCurrentDoc] = useState<EditorDocument>({
-    path: null,
-    filename: 'Ghi chép mới.md',
-    content: `# Ghi chép mới
-
-Ứng dụng viết văn bản tối giản kết hợp quản lý tài liệu và đồng bộ không dây sang máy đọc sách Kindle KOReader.
-
-## Tính năng nổi bật
-- Soạn thảo và chỉnh sửa trực tiếp các tệp văn bản trên máy tính.
-- Giao diện 4 góc Zen HUD tối giản, không chiếm dụng không gian.
-- Kháng hoàn toàn lỗi nuốt chữ bộ gõ tiếng Việt Fcitx5.
-- Đồng bộ 1-Click sang KOReader qua Wi-Fi SFTP.
-`,
-    author: 'Ka',
-    isDirty: false,
-  });
-
   const editorRef = useRef<EditorViewRef | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
@@ -98,6 +68,13 @@ export const App: React.FC = () => {
   const { books } = library;
   const kindle = useKindle({ settings, books, notify });
   const kual = useKual({ settings, notify });
+  const doc = useDocument({
+    settings,
+    editorRef,
+    notify,
+    refreshLibrary: library.refreshLibrary,
+    openEditor: () => setCurrentTab('editor'),
+  });
 
   // Global shortcuts + lần nạp đầu của thư viện
   useEffect(() => {
@@ -164,14 +141,7 @@ export const App: React.FC = () => {
                 try {
                   const content = await readTextFile(firstImportedPath);
                   const fname = firstImportedPath.split('/').pop() || 'tai-lieu.md';
-                  setCurrentDoc({
-                    path: firstImportedPath,
-                    filename: fname,
-                    author: 'Ka',
-                    content,
-                    isDirty: false,
-                  });
-                  setSaveStatus(`Đã mở: ${fname}`);
+                  doc.openContent(firstImportedPath, fname, content);
                   setCurrentTab('editor');
                   notify(`Đã mở trực tiếp "${fname}" vào trình soạn thảo`, 'success');
                 } catch {
@@ -215,154 +185,21 @@ export const App: React.FC = () => {
   };
 
   // Save Document DIRECTLY to File
-  const handleSaveCurrentDoc = useCallback(async (): Promise<string> => {
-    setSavingDoc(true);
-    const contentToSave = editorRef.current ? editorRef.current.getCurrentText() : currentDoc.content;
-
-    const wasUnsaved = !currentDoc.path;
-    let targetPath = currentDoc.path;
-    if (!targetPath) {
-      const cleanName = currentDoc.filename.endsWith('.md')
-        ? currentDoc.filename
-        : `${currentDoc.filename}.md`;
-      targetPath = `${settings.local_library_dir}/${cleanName}`;
-    }
-
-    try {
-      await saveMarkdownFile(targetPath, contentToSave);
-
-      setCurrentDoc((prev) => ({
-        ...prev,
-        path: targetPath,
-        content: contentToSave,
-        isDirty: false,
-      }));
-
-      const timeStr = new Date().toLocaleTimeString();
-      setSaveStatus(`✓ Đã lưu lúc ${timeStr}`);
-      notify(`Đã lưu trực tiếp: ${currentDoc.filename}`, 'success');
-      // Chỉ quét lại thư viện khi file vừa được tạo (cần xuất hiện trong danh
-      // sách). Sửa file đã có thì bỏ: mỗi lần quét là 1 vòng IPC trả toàn bộ
-      // metadata + cover của cả thư viện.
-      if (wasUnsaved) library.refreshLibrary();
-      return targetPath;
-    } catch (e: any) {
-      notify(`Lỗi lưu file: ${String(e)}`, 'error');
-      throw e;
-    } finally {
-      setSavingDoc(false);
-    }
-  }, [currentDoc.path, currentDoc.filename, currentDoc.content, settings.local_library_dir, notify, library.refreshLibrary]);
-
-  // Rename Document
-  const handleRenameDoc = (filename: string, author: string) => {
-    setCurrentDoc((prev) => ({
-      ...prev,
-      filename,
-      author,
-      isDirty: true,
-    }));
-    setSaveStatus('● Chưa lưu (Ctrl+S)');
-  };
-
-  // Stable callback for document dirty changes without triggering re-render cascades
-  const handleDocChangeDirty = useCallback((dirty: boolean) => {
-    setCurrentDoc((prev) => (prev.isDirty === dirty ? prev : { ...prev, isDirty: dirty }));
-    if (dirty) setSaveStatus('● Chưa lưu (Ctrl+S)');
-  }, []);
-
-  // Create New Document
-  const handleNewDoc = () => {
-    const defaultName = `Ghi-chep-${new Date().toISOString().slice(0, 10)}.md`;
-    setCurrentDoc({
-      path: null,
-      filename: defaultName,
-      content: '# Tiêu đề bài viết\n\nBắt đầu viết ở đây...\n',
-      author: 'Ka',
-      isDirty: false,
-    });
-    setSaveStatus('Tài liệu mới');
-    setCurrentTab('editor');
-    notify('Đã tạo tài liệu mới', 'success');
-  };
-
-  // Open file from disk via File Dialog directly into Editor
-  const handleOpenFileFromDisk = async () => {
-    try {
-      const selected = await open({
-        multiple: false,
-        filters: [{ name: 'Markdown & Text Files', extensions: ['md', 'txt', 'markdown'] }],
-      });
-      if (selected && typeof selected === 'string') {
-        notify(`Đang mở: ${selected}...`, 'success');
-        const content = await readTextFile(selected);
-        const filename = selected.split('/').pop() || 'tai-lieu.md';
-
-        setCurrentDoc({
-          path: selected,
-          filename,
-          author: 'Ka',
-          content,
-          isDirty: false,
-        });
-        setSaveStatus(`Đã mở: ${filename}`);
-        setCurrentTab('editor');
-        notify(`Đã mở thành công: ${filename}`, 'success');
-      }
-    } catch (e: any) {
-      notify(`Lỗi mở file: ${String(e)}`, 'error');
-    }
-  };
-
-  // Edit Book directly from Library or Reader
-  const handleEditBook = async (book: BookMetadata) => {
-    try {
-      notify(`Đang nạp "${book.filename}" để chỉnh sửa...`, 'success');
-      const content = await readTextFile(book.path);
-      setCurrentDoc({
-        path: book.path,
-        filename: book.filename,
-        author: book.author || 'Ka',
-        content,
-        isDirty: false,
-      });
-      setSaveStatus(`Đã mở: ${book.filename}`);
-      setCurrentTab('editor');
-      notify(`Đã mở "${book.filename}" vào trình soạn thảo`, 'success');
-    } catch (e: any) {
-      notify(`Không thể mở tệp: ${String(e)}`, 'error');
-    }
-  };
-
-  // Edit Book from Reader with raw text
-  const handleEditFromReader = (path: string, filename: string, content: string) => {
-    setCurrentDoc({
-      path,
-      filename,
-      author: 'Ka',
-      content,
-      isDirty: false,
-    });
-    setSaveStatus(`Đã nạp: ${filename}`);
-    setCurrentTab('editor');
-    notify(`Đã nạp "${filename}" vào trình soạn thảo`, 'success');
-  };
-
   // Gửi tài liệu đang soạn: hook chỉ lo "nói chuyện Kindle", App quyết định gửi gì.
   const handleSyncMarkdownToKindle = async (asEpub: boolean) => {
-    const contentToSend = editorRef.current ? editorRef.current.getCurrentText() : currentDoc.content;
+    const contentToSend = editorRef.current ? editorRef.current.getCurrentText() : doc.currentDoc.content;
     const modeStr = asEpub ? 'EPUB' : 'Markdown (.md)';
 
     notify(`Đang đồng bộ dạng ${modeStr} sang KOReader qua Wi-Fi...`, 'success');
     await kindle.sendMarkdown({
-      title: currentDoc.filename,
-      author: currentDoc.author || 'Ka',
+      title: doc.currentDoc.filename,
+      author: doc.currentDoc.author || 'Ka',
       content: contentToSend,
       asEpub,
     });
 
-    notify(`Đã đồng bộ thành công "${currentDoc.filename}" sang KOReader!`, 'success');
-    setSaveStatus(`Đã gửi KOReader (${modeStr})`);
+    notify(`Đã đồng bộ thành công "${doc.currentDoc.filename}" sang KOReader!`, 'success');
+    doc.setSaveStatus(`Đã gửi KOReader (${modeStr})`);
     library.refreshLibrary();
   };
 
@@ -378,35 +215,6 @@ export const App: React.FC = () => {
     }
   };
 
-  // Export Dialog
-  const handleExportCurrent = async () => {
-    try {
-      const content = editorRef.current ? editorRef.current.getCurrentText() : currentDoc.content;
-      const filePath = await save({
-        defaultPath: currentDoc.filename,
-        filters: [
-          { name: 'Markdown', extensions: ['md'] },
-          { name: 'EPUB Ebook', extensions: ['epub'] },
-        ],
-      });
-      if (filePath) {
-        if (filePath.endsWith('.epub')) {
-          await exportMarkdownToEpub({
-            title: currentDoc.filename.replace(/\.[^/.]+$/, ''),
-            author: currentDoc.author || 'Ka',
-            markdownContent: content,
-            savePath: filePath,
-          });
-        } else {
-          await saveMarkdownFile(filePath, content);
-        }
-        notify(`Đã xuất file thành công ra: ${filePath}`, 'success');
-      }
-    } catch (e: any) {
-      notify(`Lỗi xuất file: ${String(e)}`, 'error');
-    }
-  };
-
   return (
     <div className="flex flex-col h-screen w-screen overflow-hidden bg-[#111c18] text-[#C1C497] relative select-none">
       {/* 4-Corner HUD: Absolute Minimalist Omarchy Experience */}
@@ -414,14 +222,14 @@ export const App: React.FC = () => {
         <CornerHUD
         currentTab={currentTab}
         onTabChange={setCurrentTab}
-        doc={currentDoc}
-        onNewDoc={handleNewDoc}
-        onOpenFile={handleOpenFileFromDisk}
+        doc={doc.currentDoc}
+        onNewDoc={doc.newDoc}
+        onOpenFile={doc.openFromDisk}
         onImportFile={library.importDialog}
-        onSaveDoc={handleSaveCurrentDoc}
-        saving={savingDoc}
-        saveStatus={saveStatus}
-        onRenameDoc={handleRenameDoc}
+        onSaveDoc={doc.save}
+        saving={doc.savingDoc}
+        saveStatus={doc.saveStatus}
+        onRenameDoc={doc.rename}
         settings={settings}
         onOpenSettings={() => setIsSettingsOpen(true)}
         kindleConnected={kindle.kindleConnected}
@@ -430,7 +238,7 @@ export const App: React.FC = () => {
         onSyncCurrentToKindle={handleSyncMarkdownToKindle}
         onSyncAll={kindle.syncAll}
         syncing={kindle.syncingAll}
-        onExportFile={handleExportCurrent}
+        onExportFile={doc.exportCurrent}
         onInstallKualExtension={kual.openDialog}
         readingBookTitle={readingSession?.title}
         fonts={fonts}
@@ -450,7 +258,7 @@ export const App: React.FC = () => {
             settings={settings}
             onClose={() => setCurrentTab('local')}
             onOpenEditor={() => setCurrentTab('editor')}
-            onEditBook={handleEditFromReader}
+            onEditBook={doc.editFromReader}
             onSyncToKindle={kindle.sendBook}
             onNotify={notify}
           />
@@ -459,13 +267,13 @@ export const App: React.FC = () => {
             fallback={<div className="w-full h-full bg-[#111c18]" aria-busy="true" />}
           >
             <EditorView
-              key={currentDoc.path || currentDoc.filename}
-              doc={currentDoc}
+              key={doc.currentDoc.path || doc.currentDoc.filename}
+              doc={doc.currentDoc}
               currentFont={settings.editor_font || 'JetBrainsMono Nerd Font'}
               fontSize={fontSize}
-              onDocChangeDirty={handleDocChangeDirty}
+              onDocChangeDirty={doc.setDirty}
               onStatsChange={setDocStats}
-              onSaveShortcut={handleSaveCurrentDoc}
+              onSaveShortcut={doc.save}
               onOpenLibrary={() => setCurrentTab('local')}
               editorRef={editorRef}
             />
@@ -478,7 +286,7 @@ export const App: React.FC = () => {
               mode={currentTab === 'kindle' ? 'kindle' : 'local'}
               onRefresh={library.refreshLibrary}
               onOpenBook={handleOpenBook}
-              onEditBook={handleEditBook}
+              onEditBook={doc.editBook}
               onSyncBookToKindle={kindle.sendBook}
               onNotify={notify}
           />
