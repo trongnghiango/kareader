@@ -15,6 +15,8 @@ use pulldown_cmark::{html, Event, Options, Parser};
 use regex::Regex;
 use ssh2::{OpenFlags, OpenType, Session};
 
+mod features;
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct OmarchyTheme {
     pub background: String,
@@ -1552,45 +1554,8 @@ fn open_book_reader_blocking(path: String) -> Result<ReaderSession, String> {
         })
     } else if ext == "md" {
         let content = fs::read_to_string(p).map_err(|e| e.to_string())?;
-        let mut toc = Vec::new();
-        for line in content.lines() {
-            let trimmed = line.trim();
-            if trimmed.starts_with("# ") {
-                title = trimmed.trim_start_matches("# ").trim().to_string();
-                toc.push(ReaderTocItem {
-                    title: title.clone(),
-                    chapter_index: 0,
-                });
-            } else if trimmed.starts_with("## ") {
-                toc.push(ReaderTocItem {
-                    title: format!("• {}", trimmed.trim_start_matches("## ").trim()),
-                    chapter_index: 0,
-                });
-            } else if trimmed.starts_with("### ") {
-                toc.push(ReaderTocItem {
-                    title: format!("  – {}", trimmed.trim_start_matches("### ").trim()),
-                    chapter_index: 0,
-                });
-            }
-        }
-        if toc.is_empty() {
-            toc.push(ReaderTocItem {
-                title: title.clone(),
-                chapter_index: 0,
-            });
-        }
-
-        let mut options = Options::empty();
-        options.insert(Options::ENABLE_TABLES);
-        options.insert(Options::ENABLE_FOOTNOTES);
-        options.insert(Options::ENABLE_STRIKETHROUGH);
-        options.insert(Options::ENABLE_TASKLISTS);
-        let parser = Parser::new_ext(&content, options).map(|event| match event {
-            Event::SoftBreak => Event::HardBreak,
-            _ => event,
-        });
-        let mut chapter_html = String::new();
-        html::push_html(&mut chapter_html, parser);
+        let doc = crate::features::reader::markdown::parse(&title, &content);
+        title = doc.title;
 
         Ok(ReaderSession {
             path,
@@ -1600,8 +1565,8 @@ fn open_book_reader_blocking(path: String) -> Result<ReaderSession, String> {
             format: ext,
             total_chapters: 1,
             current_chapter: 0,
-            toc,
-            chapter_html,
+            toc: doc.toc,
+            chapter_html: doc.html,
             raw_text: Some(content),
         })
     } else if ext == "cbz" {
