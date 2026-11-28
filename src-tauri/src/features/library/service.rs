@@ -4,7 +4,7 @@
 //! process gần như miễn phí — trước đây mỗi lần lưu tài liệu là một lần mở lại
 //! toàn bộ EPUB/CBZ/PDF (55,6 ms → 0,39 ms cho 11 sách).
 
-use super::meta;
+use super::{index, meta};
 use crate::{AppSettings, BookMetadata};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
@@ -30,6 +30,16 @@ pub fn scan(
         let _ = fs::create_dir_all(dir);
         return Ok(Vec::new());
     }
+
+    // Cold start: nạp index trên đĩa vào cache RAM để khỏi parse lại sách cũ.
+    if let Ok(mut cache) = metadata_cache().lock() {
+        if cache.is_empty() {
+            for (key, meta) in index::load() {
+                cache.insert(key, meta);
+            }
+        }
+    }
+    let mut parsed_anything = false;
 
     let mut books = Vec::new();
     let entries = fs::read_dir(dir).map_err(|e| e.to_string())?;
@@ -117,12 +127,21 @@ pub fn scan(
                 if let Ok(mut cache) = metadata_cache().lock() {
                     cache.insert(cache_key, meta.clone());
                 }
+                parsed_anything = true;
                 books.push(meta);
             }
         }
     }
 
     books.sort_by_cached_key(|b| b.title.to_lowercase());
+
+    // Chỉ ghi index khi vừa parse sách mới (hoặc lần đầu), tránh ghi đĩa mỗi lần quét.
+    if parsed_anything {
+        if let Ok(cache) = metadata_cache().lock() {
+            index::save(&cache);
+        }
+    }
+
     Ok(books)
 }
 
