@@ -19,7 +19,7 @@ import {
 } from './shared/ipc';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { CornerHUD } from './components/CornerHUD';
+import { CornerHUD } from './features/hud/CornerHUD';
 import type { EditorViewRef } from './components/EditorView';
 import { LibraryView } from './components/LibraryView';
 import { ReaderView } from './features/reader/ReaderView';
