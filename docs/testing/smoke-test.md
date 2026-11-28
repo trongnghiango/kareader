@@ -5,6 +5,17 @@
 >
 > Chạy hết: ~3 phút. Nếu bỏ qua, mọi thay đổi FE tiếp theo là sửa mù.
 
+## Gate tự động trước khi tin bất cứ điều gì
+
+```bash
+pnpm verify          # ~10 s: L1-L4, Cargo feature, tsc, vite build, cargo test, clippy -D warnings
+pnpm verify:full     # thêm release build (~1-2 phút) - bắt được lỗi nhúng frontend
+```
+
+`scripts/verify.sh` là **một định nghĩa duy nhất** của "đạt"; `.github/workflows/ci.yml`
+gọi đúng script đó nên CI và máy không lệch lệnh. Gate này được kiểm ngược cả hai
+chiều (cố tình vi phạm L1 -> đỏ; cố tình gỡ feature `custom-protocol` -> đỏ).
+
 ## Chuẩn bị
 
 ```bash

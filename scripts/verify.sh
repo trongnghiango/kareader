@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Một định nghĩa duy nhất của "đạt" cho repo này.
+# Dùng ở máy:   ./scripts/verify.sh          (nhanh, ~10 s)
+#               ./scripts/verify.sh --full   (thêm release build, ~1-2 phút)
+# CI gọi đúng script này để CI và máy không bao giờ lệch lệnh.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+
+FULL=0
+[ "${1:-}" = "--full" ] && FULL=1
+
+fail=0
+run() { # $1 = tên bước, phần còn lại = lệnh
+  local name="$1"; shift
+  printf '\n=== %s ===\n' "$name"
+  if "$@"; then
+    printf -- '--- OK: %s\n' "$name"
+  else
+    printf -- '--- FAIL: %s\n' "$name"
+    fail=1
+  fi
+}
+
+# 1. Bốn luật kiến trúc (L1-L4) — docs/architecture/LEARNING-MAP.md
+run "Luật kiến trúc L1-L4" bash scripts/check-layers.sh
+
+# 2. Bản build release phải nhúng frontend. Thiếu feature này thì binary tải
+#    devUrl (localhost:1420) và cửa sổ chỉ hiện "Connection refused" — đã xảy ra
+#    thật, và 31 test Rust không phát hiện được vì chúng không mở webview.
+printf '\n=== Cấu hình build release ===\n'
+if grep -q 'custom-protocol = \["tauri/custom-protocol"\]' src-tauri/Cargo.toml; then
+  printf -- '--- OK: Cargo.toml có feature custom-protocol\n'
+else
+  printf -- '--- FAIL: thiếu [features] custom-protocol trong src-tauri/Cargo.toml\n'
+  fail=1
+fi
+
+# 3. Frontend
+run "TypeScript" npx tsc -b --force
+run "Frontend build" npx vite build
+
+# 4. Rust
+run "Rust tests" cargo test --manifest-path src-tauri/Cargo.toml --lib
+run "Clippy (-D warnings)" cargo clippy --manifest-path src-tauri/Cargo.toml --lib -- -D warnings
+
+# 5. Bản release thật (tuỳ chọn) — chậm nhưng bắt được lỗi nhúng frontend
+if [ "$FULL" -eq 1 ]; then
+  run "Release build (nhúng frontend)" \
+    cargo build --release --features custom-protocol --manifest-path src-tauri/Cargo.toml
+fi
+
+if [ "$fail" -ne 0 ]; then
+  printf '\nVERIFY: FAIL\n'
+  exit 1
+fi
+printf '\nVERIFY: OK\n'

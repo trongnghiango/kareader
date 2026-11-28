@@ -10,7 +10,9 @@
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
-    "check:layers": "bash scripts/check-layers.sh"
+    "check:layers": "bash scripts/check-layers.sh",
+    "verify": "bash scripts/verify.sh",
+    "verify:full": "bash scripts/verify.sh --full"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.1",

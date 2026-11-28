@@ -1,0 +1,49 @@
+# CI gọi đúng scripts/verify.sh mà máy dùng, để hai nơi không bao giờ lệch lệnh.
+name: verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.23.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      # Tauri cần webkit2gtk để link; app còn shell-out tới poppler (pdfinfo,
+      # pdftoppm) và fontconfig (fc-list) nên runner phải có chúng.
+      - name: System deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libssl-dev build-essential poppler-utils fontconfig
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install JS deps
+        run: pnpm install --frozen-lockfile
+
+      # --full thêm bước release build: đó là bước duy nhất bắt được lỗi
+      # "binary không nhúng frontend" (thiếu feature custom-protocol).
+      - name: Verify
+        run: bash scripts/verify.sh --full

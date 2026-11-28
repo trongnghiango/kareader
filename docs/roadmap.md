@@ -68,7 +68,7 @@
 | # | Việc | Chặn được |
 |---|---|---|
 | D1 | `scripts/check-layers.sh` (4 lệnh grep) gắn vào `pnpm build` | cấu trúc trôi |
-| D2 | CI: `tsc -b` + `clippy -D warnings` + `cargo test` + `pnpm build` | hồi quy |
+| D2 | ✅ `scripts/verify.sh` + `.github/workflows/ci.yml` (gọi cùng một script) | hồi quy + lỗi nhúng frontend |
 | D3 | `tauri-specta`: sinh DTO + wrapper `invoke` có kiểu | **lớp bug B1** (sai tên khoá IPC) |
 | D4 | Test FE thuần bằng `node --test --experimental-strip-types` | logic stats/toc/rescan |
 
