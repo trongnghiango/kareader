@@ -31,11 +31,15 @@ fn test_pdf_reader() {
         println!("PDF Total Pages: {}", session.total_chapters);
         assert!(session.total_chapters >= 1);
         assert_eq!(session.format, "pdf");
-        assert!(session.chapter_html.contains("data:image/jpeg;base64,"));
+        assert!(
+            session.chapter_html.contains("book://localhost/pdf/1"),
+            "ảnh PDF phải phục vụ qua custom protocol: {}",
+            session.chapter_html
+        );
 
         let ch2 = get_book_chapter_blocking(path, 1).unwrap();
         assert_eq!(ch2.chapter_index, 1);
-        assert!(ch2.html.contains("data:image/jpeg;base64,"));
+        assert!(ch2.html.contains("book://localhost/pdf/2"));
 
         // Trang đã render phải nằm trong cache để lần sau không chạy pdftoppm lại.
         let cached_pages = fs::read_dir(crate::shared::cache::dir())
@@ -94,7 +98,31 @@ fn test_cbz_reader() {
 
     let ch2 = get_book_chapter_blocking(test_cbz_path.to_string(), 1).unwrap();
     assert_eq!(ch2.chapter_index, 1);
-    assert!(ch2.html.contains(r#"<img src="data:image/png;base64,"#));
+    assert!(
+        ch2.html.contains(r#"<img src="book://localhost/cbz/1""#),
+        "ảnh CBZ phải phục vụ qua custom protocol: {}",
+        ch2.html
+    );
+
+    // Protocol phải trả đúng bytes + MIME cho trang đang mở.
+    let req = tauri::http::Request::builder()
+        .uri("book://localhost/cbz/0")
+        .body(Vec::new())
+        .unwrap();
+    let res = crate::features::reader::assets::handle(req);
+    assert_eq!(res.status(), 200, "protocol phải trả 200 cho trang 0");
+    assert_eq!(
+        res.headers().get("content-type").and_then(|v| v.to_str().ok()),
+        Some("image/png")
+    );
+    assert!(!res.body().is_empty(), "trang ảnh không được rỗng");
+
+    // Trang ngoài phạm vi phải 404 chứ không panic / không đọc bừa.
+    let req = tauri::http::Request::builder()
+        .uri("book://localhost/cbz/999")
+        .body(Vec::new())
+        .unwrap();
+    assert_eq!(crate::features::reader::assets::handle(req).status(), 404);
 
     // CHAR-BUG B7: trang vượt biên rơi về trang 0.
     let oob = get_book_chapter_blocking(test_cbz_path.to_string(), 99).unwrap();

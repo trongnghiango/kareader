@@ -5,8 +5,6 @@
 //! `PdfRenderer` để thay được bằng backend cross-platform (pdfium/mupdf).
 
 use crate::{ReaderChapter, ReaderTocItem};
-use base64::engine::general_purpose::STANDARD as BASE64;
-use base64::Engine;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -73,6 +71,21 @@ pub fn render_page_html(
     page_1_based: usize,
     total_pages: usize,
 ) -> Result<String, String> {
+    // Đảm bảo trang đã có trong cache; HTML chỉ tham chiếu tới nó.
+    page_jpeg(path, page_1_based)?;
+    super::session::store_pdf(path);
+
+    Ok(format!(
+        r#"<div style="text-align: center; margin: 0 auto; max-width: 100%;">
+            <img src="book://localhost/pdf/{}" style="max-height: 85vh; max-width: 100%; object-fit: contain; border-radius: 6px; box-shadow: 0 4px 20px rgba(0,0,0,0.4); margin: 0 auto;" />
+            <div style="font-family: monospace; font-size: 11px; opacity: 0.6; margin-top: 12px;">Trang {} / {}</div>
+        </div>"#,
+        page_1_based, page_1_based, total_pages
+    ))
+}
+
+/// Bytes JPEG của một trang, đọc từ cache hoặc render rồi cache lại.
+pub fn page_jpeg(path: &Path, page_1_based: usize) -> Result<Vec<u8>, String> {
     let cached = page_cache_path(path, page_1_based);
 
     let bytes = if cached.exists() {
@@ -101,13 +114,5 @@ pub fn render_page_html(
         fs::read(&cached).map_err(|e| e.to_string())?
     };
 
-    let data_url = format!("data:image/jpeg;base64,{}", BASE64.encode(&bytes));
-
-    Ok(format!(
-        r#"<div style="text-align: center; margin: 0 auto; max-width: 100%;">
-            <img src="{}" style="max-height: 85vh; max-width: 100%; object-fit: contain; border-radius: 6px; box-shadow: 0 4px 20px rgba(0,0,0,0.4); margin: 0 auto;" />
-            <div style="font-family: monospace; font-size: 11px; opacity: 0.6; margin-top: 12px;">Trang {} / {}</div>
-        </div>"#,
-        data_url, page_1_based, total_pages
-    ))
+    Ok(bytes)
 }

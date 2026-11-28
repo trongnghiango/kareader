@@ -347,6 +347,10 @@ pub fn run() {
             app.manage(AppState::new(settings::load()));
             Ok(())
         })
+        // Ảnh trang sách phục vụ qua `book://` thay vì base64 trong HTML.
+        .register_uri_scheme_protocol("book", |_app, request| {
+            crate::features::reader::assets::handle(request)
+        })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .invoke_handler(tauri::generate_handler![

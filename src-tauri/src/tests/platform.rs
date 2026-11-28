@@ -232,7 +232,7 @@ fn bench_reader_session_cache() {
         let b = get_book_chapter_blocking(path, 0).unwrap();
         let warm = t1.elapsed();
 
-        println!("EPUB chapter: cold {:?} / warm {:?}", cold, warm);
+        println!("EPUB chapter: cold {:?} / warm {:?} (html {} B)", cold, warm, b.html.len());
         assert_eq!(a.html, b.html, "cache không được đổi nội dung chương");
     }
 
@@ -246,7 +246,7 @@ fn bench_reader_session_cache() {
         let b = get_book_chapter_blocking(path, 1).unwrap();
         let warm = t1.elapsed();
 
-        println!("CBZ page: cold {:?} / warm {:?}", cold, warm);
+        println!("CBZ page: cold {:?} / warm {:?} (html {} B)", cold, warm, b.html.len());
         assert_eq!(a.html, b.html, "cache không được đổi nội dung trang");
     }
 }

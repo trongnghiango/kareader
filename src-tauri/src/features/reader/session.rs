@@ -30,6 +30,11 @@ pub enum Session {
         names: Vec<String>,
         archive: Box<zip::ZipArchive<File>>,
     },
+    /// PDF không giữ file handle: mỗi trang vẫn render qua `pdftoppm` (có cache
+    /// đĩa), nhưng cần nhớ đang mở file nào để phục vụ `book://localhost/pdf/N`.
+    Pdf {
+        path: PathBuf,
+    },
 }
 
 fn slot() -> &'static Mutex<Option<Session>> {
@@ -93,6 +98,47 @@ pub fn cbz_page(
             names,
             archive,
         }) if same_file(session_path, path) => Some(read_page(archive.as_mut(), names, index)),
+        _ => None,
+    }
+}
+
+/// Lưu phiên PDF (chỉ cần đường dẫn để protocol biết render file nào).
+pub fn store_pdf(path: &Path) {
+    if let Ok(mut guard) = slot().lock() {
+        *guard = Some(Session::Pdf {
+            path: path.to_path_buf(),
+        });
+    }
+}
+
+/// Bytes của một trang CBZ trong phiên đang mở, kèm MIME.
+pub fn current_cbz_page(index: usize) -> Option<Result<(Vec<u8>, &'static str), String>> {
+    use std::io::Read;
+
+    let mut guard = slot().lock().ok()?;
+    match guard.as_mut() {
+        Some(Session::Cbz { names, archive, .. }) => {
+            let Some(name) = names.get(index) else {
+                return Some(Err("Không tìm thấy trang ảnh yêu cầu".to_string()));
+            };
+            let mime = super::mime::image_mime(name);
+            let mut read = || -> Result<Vec<u8>, String> {
+                let mut zfile = archive.by_name(name).map_err(|e| e.to_string())?;
+                let mut buf = Vec::new();
+                zfile.read_to_end(&mut buf).map_err(|e| e.to_string())?;
+                Ok(buf)
+            };
+            Some(read().map(|bytes| (bytes, mime)))
+        }
+        _ => None,
+    }
+}
+
+/// Đường dẫn PDF đang mở (nếu phiên hiện tại là PDF).
+pub fn current_pdf_path() -> Option<PathBuf> {
+    let guard = slot().lock().ok()?;
+    match guard.as_ref() {
+        Some(Session::Pdf { path }) => Some(path.clone()),
         _ => None,
     }
 }
