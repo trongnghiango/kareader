@@ -9,8 +9,8 @@
 |---|---|---|---|
 | 1 | Không file nguồn nào > 400 dòng | `find src src-tauri/src -name '*.rs' -o -name '*.ts*' \| xargs wc -l \| sort -rn \| head` | ❌ 4 file vượt (1509, 750, 673, 626) |
 | 2 | 4 luật L1–L4 xanh | `scripts/check-layers.sh` | ❌ chưa có script |
-| 3 | 0 warning | `cargo clippy --lib`, `tsc -b` | ⚠️ 2 clippy (`send_markdown` 9 args), 0 tsc |
-| 4 | `cargo test` ≥ 30 + smoke 5 bước xanh | `cargo test --lib` | ⚠️ 23 test, smoke chưa chạy |
+| 3 | 0 warning | `cargo clippy --lib`, `tsc -b` | ✅ 0 clippy / 0 tsc (đạt sau A2) |
+| 4 | `cargo test` ≥ 30 + smoke 5 bước xanh | `cargo test --lib` | ⚠️ 28 test, startup smoke ✅ |
 | 5 | 4 command nóng trả `AppError`, không `Result<_, String>` | `grep -n "Result<.*, String>" src-tauri/src/features` | ❌ còn toàn bộ |
 | 6 | `invoke` chỉ tồn tại trong `src/shared/ipc.ts` | `grep -rn "invoke[<(]" src --exclude=ipc.ts` | ❌ 23 chỗ (22 `App.tsx`, 1 `ReaderView`) |
 
@@ -20,7 +20,7 @@
 
 | Khu vực | Dòng | Nhận xét |
 |---|--:|---|
-| `src-tauri/src/lib.rs` | **1.509** | còn 16 command + settings/fonts/kual/export |
+| `src-tauri/src/lib.rs` | **1.173** | còn 16 command + theme/fonts/export |
 | `features/reader/` | 521 | epub, cbz, pdf, txt, markdown — xong |
 | `features/library/` | 241 | scan, import, meta, cover — xong |
 | `features/sync/` | 121 | service | 
