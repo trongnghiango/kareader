@@ -8,7 +8,7 @@
 ## Gate tự động trước khi tin bất cứ điều gì
 
 ```bash
-pnpm verify          # ~10 s: L1-L4, Cargo feature, tsc, vite build, cargo test, clippy -D warnings
+pnpm verify          # ~10 s: L1-L4, Cargo feature, hợp đồng IPC, tsc, vite build, cargo test, clippy
 pnpm verify:full     # thêm release build (~1-2 phút) - bắt được lỗi nhúng frontend
 ```
 
@@ -104,7 +104,8 @@ là cách sạch nhất để phục hồi).
 
 | Thiếu | Cách xử lý |
 |---|---|
-| Tên tham số IPC (loại bug B1) | `tauri-specta` sinh wrapper `invoke` có kiểu → sai tên thành lỗi build |
+| Tên tham số IPC (loại bug B1) | ✅ đã có `scripts/check-ipc-contract.py` trong gate; sai tên thành lỗi build |
+| Sai **kiểu** tham số (number vs string) | chưa có; cần `tauri-specta` (RC) — xem roadmap |
 | Logic thuần trong FE (stats, toc, điều kiện rescan) | Tách ra `features/*/model.ts` + test bằng `node --test --experimental-strip-types` (Node 26, không cần cài gì) |
 | Render component (TOC, popover, toast) | `vitest` + `@testing-library/react` (cần `pnpm add -D`, hiện bị chặn bởi pnpm store read-only) |
 | Reader với sách lớn thật (100 MB, 500 chương) | Đo bằng release build + `Instant::now()` trong bench test |

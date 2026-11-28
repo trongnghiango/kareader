@@ -58,19 +58,6 @@ export interface InstallKualInput extends KindleLink {
   preserveDb: boolean;
 }
 
-/**
- * Chuẩn hoá user/password một chỗ. Trước đây `|| 'root'` và `|| ''` bị lặp
- * lại ở 6 call site trong `App.tsx`.
- */
-function link(link: KindleLink) {
-  return {
-    ip: link.ip,
-    port: link.port,
-    user: link.user || 'root',
-    password: link.password || '',
-  };
-}
-
 // --- Theme & font ---
 
 export const loadOmarchyTheme = () => invoke<OmarchyTheme>('load_omarchy_theme');
@@ -87,18 +74,29 @@ export const saveSettings = (settings: AppSettings) =>
 // --- Đồng bộ Kindle ---
 
 export const testKindleConnection = (target: KindleLink) =>
-  invoke<string>('test_kindle_connection', link(target));
+  invoke<string>('test_kindle_connection', {
+    ip: target.ip,
+    port: target.port,
+    user: target.user || 'root',
+    password: target.password || '',
+  });
 
 export const sendBookToKindle = (input: SendBookInput) =>
   invoke<TransferResult>('send_book_to_kindle', {
-    ...link(input),
+    ip: input.ip,
+    port: input.port,
+    user: input.user || 'root',
+    password: input.password || '',
     remoteDir: input.remoteDir,
     localPath: input.localPath,
   });
 
 export const sendMarkdownToKindle = (input: SendMarkdownInput) =>
   invoke<TransferResult>('send_markdown_to_kindle', {
-    ...link(input),
+    ip: input.ip,
+    port: input.port,
+    user: input.user || 'root',
+    password: input.password || '',
     remoteDir: input.remoteDir,
     title: input.title,
     author: input.author,
@@ -108,7 +106,10 @@ export const sendMarkdownToKindle = (input: SendMarkdownInput) =>
 
 export const installKualExtension = (input: InstallKualInput) =>
   invoke<KualInstallResult>('install_kual_extension', {
-    ...link(input),
+    ip: input.ip,
+    port: input.port,
+    user: input.user || 'root',
+    password: input.password || '',
     zipPath: input.zipPath,
     preserveDb: input.preserveDb,
   });

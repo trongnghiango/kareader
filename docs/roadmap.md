@@ -69,7 +69,7 @@
 |---|---|---|
 | D1 | `scripts/check-layers.sh` (4 lệnh grep) gắn vào `pnpm build` | cấu trúc trôi |
 | D2 | ✅ `scripts/verify.sh` + `.github/workflows/ci.yml` (gọi cùng một script) | hồi quy + lỗi nhúng frontend |
-| D3 | `tauri-specta`: sinh DTO + wrapper `invoke` có kiểu | **lớp bug B1** (sai tên khoá IPC) |
+| D3 | ✅ `scripts/check-ipc-contract.py` (so tên command + tham số Rust ↔ `ipc.ts`) | lớp bug B1. `tauri-specta` hoãn: chỉ có bản RC 2.0.0-rc.29, cần ~2h migrate, và chỉ thêm kiểm tra **kiểu** so với linter này |
 | D4 | Test FE thuần bằng `node --test --experimental-strip-types` | logic stats/toc/rescan |
 
 ## 3. Thứ tự và lý do

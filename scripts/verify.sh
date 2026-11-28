@@ -35,15 +35,19 @@ else
   fail=1
 fi
 
-# 3. Frontend
+# 3. Hợp đồng IPC: tên command + tên tham số giữa Rust và ipc.ts.
+#    Bắt lớp bug B1 (outputFile vs savePath) mà tsc không thấy.
+run "Hợp đồng IPC Rust <-> TS" python3 scripts/check-ipc-contract.py
+
+# 4. Frontend
 run "TypeScript" npx tsc -b --force
 run "Frontend build" npx vite build
 
-# 4. Rust
+# 5. Rust
 run "Rust tests" cargo test --manifest-path src-tauri/Cargo.toml --lib
 run "Clippy (-D warnings)" cargo clippy --manifest-path src-tauri/Cargo.toml --lib -- -D warnings
 
-# 5. Bản release thật (tuỳ chọn) — chậm nhưng bắt được lỗi nhúng frontend
+# 6. Bản release thật (tuỳ chọn) — chậm nhưng bắt được lỗi nhúng frontend
 if [ "$FULL" -eq 1 ]; then
   run "Release build (nhúng frontend)" \
     cargo build --release --features custom-protocol --manifest-path src-tauri/Cargo.toml
