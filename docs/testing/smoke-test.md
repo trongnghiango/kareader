@@ -10,9 +10,20 @@
 ```bash
 cd /home/ka/Repos/github.com/trongnghiango/omawrite-reader
 pnpm build                                   # frontend vào dist/
-cargo build --release --manifest-path src-tauri/Cargo.toml
+cargo build --release --features custom-protocol --manifest-path src-tauri/Cargo.toml
 ./src-tauri/target/release/kareader
 ```
+
+> **`--features custom-protocol` là bắt buộc.** Thiếu nó, `cargo build --release`
+> tạo binary **không nhúng frontend**: app tải `devUrl` (`localhost:1420`) và cửa
+> sổ chỉ hiện `Could not connect to localhost: Connection refused`. Đây là lỗi có
+> thật đã xảy ra (sửa 2026-11-29); `pnpm tauri:build` cũng truyền feature này.
+
+> **"Process còn sống" KHÔNG phải là kiểm tra UI.** Webview hiện trang lỗi vẫn
+> giữ process sống bình thường. Muốn biết UI có hiện không thì phải chụp màn hình:
+> `grim -g "$(hyprctl clients -j | jq -r '.[] | select(.class=="kareader") | "\(.at[0]),\(.at[1]) \(.size[0])x\(.size[1])"')" ui.png`
+> rồi mở ảnh xem. Đã có lần tôi báo "app chạy OK" chỉ vì process sống, trong khi
+> cửa sổ là trang lỗi trắng.
 
 Reset trạng thái sạch (tuỳ chọn, khi cần kiểm tra đường cold-start):
 
