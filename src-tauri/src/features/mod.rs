@@ -5,5 +5,6 @@
 //! `docs/architecture/LEARNING-MAP.md`); thứ dùng chung nằm ở crate root
 //! (`error.rs`, `state.rs`) hoặc trong chính feature sở hữu nó.
 
+pub mod library;
 pub mod reader;
 pub mod sync;

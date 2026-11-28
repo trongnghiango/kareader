@@ -24,7 +24,7 @@ pub struct PdfOpen {
 }
 
 pub fn open(path: &Path) -> Result<PdfOpen, String> {
-    let (title, author, total_pages) = crate::get_pdf_info(path);
+    let (title, author, total_pages) = crate::shared::pdf::info(path);
 
     let mut toc = Vec::new();
     for i in 0..total_pages {
@@ -46,7 +46,7 @@ pub fn open(path: &Path) -> Result<PdfOpen, String> {
 }
 
 pub fn chapter(path: &Path, chapter_index: usize) -> Result<ReaderChapter, String> {
-    let (_, _, total_pages) = crate::get_pdf_info(path);
+    let (_, _, total_pages) = crate::shared::pdf::info(path);
     let target_page = (chapter_index + 1).min(total_pages).max(1);
     let html = render_page_html(path, target_page, total_pages)?;
 
@@ -60,9 +60,9 @@ pub fn chapter(path: &Path, chapter_index: usize) -> Result<ReaderChapter, Strin
 }
 
 fn page_cache_path(path: &Path, page_1_based: usize) -> PathBuf {
-    crate::get_cache_dir().join(format!(
+    crate::shared::cache::dir().join(format!(
         "page-{}-{}-{}.jpg",
-        crate::get_file_cache_key(path),
+        crate::shared::cache::file_key(path),
         page_1_based,
         PDF_DPI
     ))

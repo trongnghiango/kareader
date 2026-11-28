@@ -2,12 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::collections::HashMap;
 use std::process::Command;
-use std::sync::{Mutex, OnceLock};
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD as BASE64;
-use epub::doc::EpubDoc;
 use epub_builder::{EpubBuilder, EpubContent, ReferenceType, ZipLibrary};
 use pulldown_cmark::{html, Event, Options, Parser};
 use regex::Regex;
@@ -694,139 +689,19 @@ fn save_markdown_file_blocking(path: String, content: String) -> Result<String, 
 
 #[tauri::command]
 async fn import_file_to_library(source_path: String) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || import_file_to_library_blocking(source_path))
+    tauri::async_runtime::spawn_blocking(move || crate::features::library::service::import(source_path))
         .await
         .map_err(|e| format!("Lỗi tác vụ nền: {}", e))?
 }
 
-fn import_file_to_library_blocking(source_path: String) -> Result<String, String> {
-    let settings = load_settings();
-    let library_dir = PathBuf::from(&settings.local_library_dir);
-    let _ = fs::create_dir_all(&library_dir);
-
-    let src = Path::new(&source_path);
-    if !src.exists() {
-        return Err("File nguồn không tồn tại".to_string());
-    }
-
-    let filename = src.file_name().ok_or_else(|| "Tên file không hợp lệ".to_string())?;
-    let dest = library_dir.join(filename);
-    fs::copy(src, &dest).map_err(|e| format!("Lỗi sao chép file: {}", e))?;
-
-    Ok(dest.to_string_lossy().to_string())
-}
 
 #[tauri::command]
 async fn scan_library(custom_dir: Option<String>) -> Result<Vec<BookMetadata>, String> {
-    tauri::async_runtime::spawn_blocking(move || scan_library_blocking(custom_dir))
+    tauri::async_runtime::spawn_blocking(move || crate::features::library::service::scan(custom_dir))
         .await
         .map_err(|e| format!("Lỗi tác vụ nền: {}", e))?
 }
 
-fn scan_library_blocking(custom_dir: Option<String>) -> Result<Vec<BookMetadata>, String> {
-    let settings = load_settings();
-    let dir_str = custom_dir.unwrap_or(settings.local_library_dir);
-    let dir = Path::new(&dir_str);
-
-    if !dir.exists() {
-        let _ = fs::create_dir_all(dir);
-        return Ok(Vec::new());
-    }
-
-    let mut books = Vec::new();
-    let entries = fs::read_dir(dir).map_err(|e| e.to_string())?;
-
-    for entry in entries.flatten() {
-        let p = entry.path();
-        if p.is_file() {
-            let ext = p.extension()
-                .and_then(|s| s.to_str())
-                .unwrap_or("")
-                .to_lowercase();
-
-            if ["epub", "pdf", "mobi", "md", "txt", "cbz"].contains(&ext.as_str()) {
-                // Key = (path, size, mtime): file không đổi ⇒ dùng lại metadata,
-                // không mở lại EPUB/CBZ/PDF và không base64 lại cover.
-                let cache_key = get_file_cache_key(&p);
-                if let Ok(cache) = metadata_cache().lock() {
-                    if let Some(hit) = cache.get(&cache_key) {
-                        books.push(hit.clone());
-                        continue;
-                    }
-                }
-
-                let filename = p.file_name().unwrap_or_default().to_string_lossy().to_string();
-                let file_size = entry.metadata().map(|m| m.len()).unwrap_or(0);
-                let mut title = filename.clone();
-                let mut author = "Unknown".to_string();
-                let mut description = String::new();
-                let mut cover_data_url = None;
-
-                if ext == "epub" {
-                    if let Ok(mut doc) = EpubDoc::new(&p) {
-                        if let Some(t) = doc.get_title() {
-                            title = t;
-                        }
-                        if let Some(item) = doc.mdata("creator") {
-                            author = item.value.clone();
-                        }
-                        if let Some(item) = doc.mdata("description") {
-                            description = item.value.clone();
-                        }
-                        if let Some((cover_bytes, mime)) = doc.get_cover() {
-                            let b64 = BASE64.encode(&cover_bytes);
-                            cover_data_url = Some(format!("data:{};base64,{}", mime, b64));
-                        }
-                    }
-                } else if ext == "cbz" {
-                    author = "Truyện tranh / Manga".to_string();
-                    description = "Tệp truyện tranh CBZ".to_string();
-                    cover_data_url = get_cbz_cover_data_url(&p);
-                } else if ext == "md" || ext == "txt" {
-                    if let Ok(content) = fs::read_to_string(&p) {
-                        for line in content.lines().take(5) {
-                            let trimmed = line.trim();
-                            if trimmed.starts_with("# ") {
-                                title = trimmed.trim_start_matches("# ").trim().to_string();
-                                break;
-                            }
-                        }
-                        description = content.chars().take(200).collect();
-                    }
-                } else if ext == "pdf" {
-                    let (pdf_t, pdf_a, pages) = get_pdf_info(&p);
-                    if !pdf_t.is_empty() {
-                        title = pdf_t;
-                    }
-                    if !pdf_a.is_empty() {
-                        author = pdf_a;
-                    }
-                    description = format!("Tài liệu PDF gồm {} trang", pages);
-                    cover_data_url = get_pdf_cover_data_url(&p);
-                }
-
-                let meta = BookMetadata {
-                    id: format!("{}:{}", filename, file_size),
-                    path: p.to_string_lossy().to_string(),
-                    filename,
-                    title,
-                    author,
-                    description,
-                    format: ext,
-                    size_bytes: file_size,
-                    cover_data_url,
-                };
-                if let Ok(mut cache) = metadata_cache().lock() {
-                    cache.insert(cache_key, meta.clone());
-                }
-                books.push(meta);
-            }
-        }
-    }
-
-    books.sort_by_cached_key(|b| b.title.to_lowercase());
-    Ok(books)
-}
 
 #[tauri::command]
 async fn export_markdown_to_epub(
@@ -986,188 +861,15 @@ fn export_markdown_to_epub_blocking(
 
 
 
-fn get_pdf_info(path: &Path) -> PdfInfo {
-    // `pdfinfo` tốn ~29 ms/lần; trước đây mỗi lần lật trang PDF đều gọi lại.
-    let cache_key = get_file_cache_key(path);
-    if let Ok(cache) = pdf_info_cache().lock() {
-        if let Some(hit) = cache.get(&cache_key) {
-            return hit.clone();
-        }
-    }
 
-    let mut title = path.file_name().unwrap_or_default().to_string_lossy().to_string();
-    let mut author = "Tài liệu PDF".to_string();
-    let mut total_pages = 1usize;
 
-    if let Ok(output) = Command::new("pdfinfo").arg(path).output() {
-        if output.status.success() {
-            let text = String::from_utf8_lossy(&output.stdout);
-            for line in text.lines() {
-                if line.starts_with("Pages:") {
-                    if let Some(cnt) = line.split_whitespace().nth(1) {
-                        if let Ok(n) = cnt.parse::<usize>() {
-                            total_pages = n.max(1);
-                        }
-                    }
-                } else if line.starts_with("Title:") {
-                    let t = line.trim_start_matches("Title:").trim();
-                    if !t.is_empty() {
-                        title = t.to_string();
-                    }
-                } else if line.starts_with("Author:") {
-                    let a = line.trim_start_matches("Author:").trim();
-                    if !a.is_empty() {
-                        author = a.to_string();
-                    }
-                }
-            }
-        }
-    }
-    let info = (title, author, total_pages);
-    if let Ok(mut cache) = pdf_info_cache().lock() {
-        cache.insert(cache_key, info.clone());
-    }
-    info
-}
-
-/// Kết quả `pdfinfo`: (title, author, total_pages).
-type PdfInfo = (String, String, usize);
-
-fn pdf_info_cache() -> &'static Mutex<HashMap<String, PdfInfo>> {
-    static CACHE: OnceLock<Mutex<HashMap<String, PdfInfo>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
-}
 
 /// Cache metadata sách theo (path, size, mtime) để `scan_library` lần 2 trở đi
 /// không phải mở lại EPUB/CBZ/PDF. Key đổi khi file đổi ⇒ không cần invalidate tay.
-fn metadata_cache() -> &'static Mutex<HashMap<String, BookMetadata>> {
-    static CACHE: OnceLock<Mutex<HashMap<String, BookMetadata>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
-}
 
-fn get_cache_dir() -> PathBuf {
-    // Resolve 1 lần/process. Nếu cache dir của user không ghi được (home chỉ
-    // đọc, container, sandbox), rơi về temp dir thay vì làm vỡ cover/PDF.
-    static DIR: OnceLock<PathBuf> = OnceLock::new();
 
-    DIR.get_or_init(|| {
-        let base = dirs::cache_dir().unwrap_or_else(|| {
-            let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/tmp"));
-            home.join(".cache")
-        });
-        let primary = base.join("kareader").join("thumbs");
-        let fallback = std::env::temp_dir().join("kareader").join("thumbs");
 
-        for candidate in [primary, fallback] {
-            let _ = fs::create_dir_all(&candidate);
-            let probe = candidate.join(format!(".probe-{}", std::process::id()));
-            if File::create(&probe).is_ok() {
-                let _ = fs::remove_file(&probe);
-                return candidate;
-            }
-        }
-        std::env::temp_dir()
-    })
-    .clone()
-}
 
-fn get_file_cache_key(path: &Path) -> String {
-    use std::collections::hash_map::DefaultHasher;
-    use std::hash::{Hash, Hasher};
-
-    let mut hasher = DefaultHasher::new();
-    path.hash(&mut hasher);
-    if let Ok(meta) = path.metadata() {
-        meta.len().hash(&mut hasher);
-        if let Ok(mtime) = meta.modified() {
-            mtime.hash(&mut hasher);
-        }
-    }
-    format!("{:016x}", hasher.finish())
-}
-
-fn get_pdf_cover_data_url(path: &Path) -> Option<String> {
-    let cache_dir = get_cache_dir();
-    let cache_key = get_file_cache_key(path);
-    let cached_thumb = cache_dir.join(format!("{}.jpg", cache_key));
-
-    if cached_thumb.exists() {
-        if let Ok(bytes) = fs::read(&cached_thumb) {
-            let b64 = BASE64.encode(&bytes);
-            return Some(format!("data:image/jpeg;base64,{}", b64));
-        }
-    }
-
-    let temp_prefix = format!("/tmp/kareader_thumb_{}", cache_key);
-    let status = Command::new("pdftoppm")
-        .args([
-            "-jpeg",
-            "-scale-to",
-            "240",
-            "-f",
-            "1",
-            "-l",
-            "1",
-            "-singlefile",
-        ])
-        .arg(path)
-        .arg(&temp_prefix)
-        .status()
-        .ok()?;
-
-    let out_jpg = format!("{}.jpg", temp_prefix);
-    if status.success() && Path::new(&out_jpg).exists() {
-        if let Ok(bytes) = fs::read(&out_jpg) {
-            let _ = fs::write(&cached_thumb, &bytes);
-            let _ = fs::remove_file(&out_jpg);
-            let b64 = BASE64.encode(&bytes);
-            return Some(format!("data:image/jpeg;base64,{}", b64));
-        }
-        let _ = fs::remove_file(&out_jpg);
-    }
-    None
-}
-
-fn get_cbz_cover_data_url(path: &Path) -> Option<String> {
-    let cache_dir = get_cache_dir();
-    let cache_key = get_file_cache_key(path);
-    let cached_thumb = cache_dir.join(format!("{}.jpg", cache_key));
-
-    if cached_thumb.exists() {
-        if let Ok(bytes) = fs::read(&cached_thumb) {
-            let b64 = BASE64.encode(&bytes);
-            return Some(format!("data:image/jpeg;base64,{}", b64));
-        }
-    }
-
-    let file = File::open(path).ok()?;
-    let mut archive = zip::ZipArchive::new(file).ok()?;
-    let mut image_names: Vec<String> = archive
-        .file_names()
-        .filter(|name| {
-            let lower = name.to_lowercase();
-            lower.ends_with(".jpg") || lower.ends_with(".jpeg") || lower.ends_with(".png") || lower.ends_with(".webp")
-        })
-        .map(|s| s.to_string())
-        .collect();
-    image_names.sort();
-    if let Some(first_img) = image_names.first() {
-        let mut zfile = archive.by_name(first_img).ok()?;
-        let mut buf = Vec::new();
-        if zfile.read_to_end(&mut buf).is_ok() {
-            let _ = fs::write(&cached_thumb, &buf);
-            let mime = if first_img.to_lowercase().ends_with(".png") {
-                "image/png"
-            } else if first_img.to_lowercase().ends_with(".webp") {
-                "image/webp"
-            } else {
-                "image/jpeg"
-            };
-            return Some(format!("data:{};base64,{}", mime, BASE64.encode(&buf)));
-        }
-    }
-    None
-}
 
 
 #[tauri::command]
@@ -1377,11 +1079,11 @@ mod tests {
     #[test]
     fn test_bench_scan_library() {
         let t0 = std::time::Instant::now();
-        let books = scan_library_blocking(None).unwrap();
+        let books = crate::features::library::service::scan(None).unwrap();
         let cold = t0.elapsed();
 
         let t1 = std::time::Instant::now();
-        let books_cached = scan_library_blocking(None).unwrap();
+        let books_cached = crate::features::library::service::scan(None).unwrap();
         let warm = t1.elapsed();
 
         println!(
@@ -1430,7 +1132,7 @@ mod tests {
             assert!(ch2.html.contains("data:image/jpeg;base64,"));
 
             // Trang đã render phải nằm trong cache để lần sau không chạy pdftoppm lại.
-            let cached_pages = fs::read_dir(get_cache_dir())
+            let cached_pages = fs::read_dir(crate::shared::cache::dir())
                 .map(|d| {
                     d.filter_map(|e| e.ok())
                         .filter(|e| e.file_name().to_string_lossy().starts_with("page-"))
