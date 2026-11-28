@@ -1,0 +1,71 @@
+# Smoke test tay — Kareader
+
+> Chạy **sau mỗi nhát cắt chạm frontend / IPC**, trước khi commit.
+> Lý do tồn tại: 5.000 dòng TS/TSX hiện **không có test tự động**. `tsc -b` bắt được sai kiểu, nhưng **không** bắt được sai tên tham số IPC (đã có tiền lệ: bug B1, export EPUB ghi sai thư mục mà vẫn báo thành công), không bắt được màn hình trắng, không bắt được luồng state.
+>
+> Chạy hết: ~3 phút. Nếu bỏ qua, mọi thay đổi FE tiếp theo là sửa mù.
+
+## Chuẩn bị
+
+```bash
+cd /home/ka/Repos/github.com/trongnghiango/omawrite-reader
+pnpm build                                   # frontend vào dist/
+cargo build --release --manifest-path src-tauri/Cargo.toml
+./src-tauri/target/release/kareader
+```
+
+Reset trạng thái sạch (tuỳ chọn, khi cần kiểm tra đường cold-start):
+
+```bash
+rm -f  ~/.local/share/kareader/books/.smoke.md
+rm -rf ~/.cache/kareader/thumbs            # xoá cache cover + trang PDF
+```
+
+## Bảng kiểm
+
+| # | Thao tác | Kỳ vọng | Bắt được regression gì |
+|---|---|---|---|
+| 1 | Mở app | Cửa sổ hiện, **editor hiện trong < 1 giây**, không màn hình trắng, không lỗi console | Chunk lazy `EditorView` hỏng / `Suspense` thiếu fallback |
+| 2 | Gõ 2-3 câu tiếng Việt có dấu (Fcitx5/Telex) | Chữ hiện đúng, không mất dấu, không nhảy con trỏ | `CodeMirrorEditor` / composition listener bị đổi |
+| 3 | Bấm HUD góc dưới-trái → kéo cỡ chữ → đổi font | Chữ đổi ngay, không mất nội dung đang gõ, không reset undo | `Compartment` reconfigure bị đổi |
+| 4 | Thư viện → mở 1 **EPUB** → chuyển chương 2 → 3 | Nội dung đổi, TOC highlight đúng, không có ảnh vỡ (`src` tương đối) | `features/reader/epub.rs`, `char_md_*` test không phủ EPUB |
+| 5 | Mở 1 **PDF** → sang trang 3 (< 1s) → quay lại trang 1 (**tức thì**) | Trang hiện rõ chữ; lần 2 không có độ trễ | Cache trang PDF (`features/reader/pdf.rs`), `pdfinfo` cache |
+| 6 | Mở 1 **CBZ** → trang 2 → trang 1 | Ảnh hiện, không vỡ, tiêu đề "Trang x/y" | `features/reader/cbz.rs` |
+| 7 | Ctrl+S trên doc **đã có file** | Toast "Đã lưu", **danh sách thư viện không nháy / không quay lại**, không có IPC `scan_library` | Logic `wasUnsaved` trong `App.tsx::handleSaveCurrentDoc` |
+| 8 | Ctrl+S trên doc **mới** → quay ra Thư viện | File mới xuất hiện trong danh sách | Nhánh `refreshLibrary()` khi file mới |
+| 9 | Export → chọn `.epub` → lưu ra `~/Desktop` | File nằm **đúng ở Desktop** (không phải `~/.local/share/kareader/books/`) | Bug B1: tên khoá IPC (`savePath` vs `outputFile`) |
+| 10 | Export → chọn `.md` | File `.md` đúng đường dẫn, nội dung khớp editor | `save_markdown_file` |
+| 11 | Settings → Test connection (Kindle offline) | Báo lỗi rõ ràng trong ~4s, **không treo UI**, không có spinner quay mãi | `Timeouts::PROBE`, `ConnectFail` mapping |
+| 12 | Settings → Lưu → khởi động lại app | Cấu hình còn nguyên (IP, font, thư mục) | `save_settings` / `load_settings` |
+| 13 | Bấm "Gửi sang Kindle" khi Kindle online | Toast thành công, file có trong `/mnt/us/documents/Books/` | `features/sync/service.rs` + `shared/sftp.rs` |
+| 14 | Cài KUAL extension (.zip) | Preview đúng metadata, cài xong có file trong `/mnt/us/extensions/` | `install_kual_extension` dùng `shared/sftp` |
+
+Bước 13/14 bỏ qua được khi không có Kindle trong mạng.
+
+## Khi nào đánh dấu fail
+
+Fail = **thấy khác kỳ vọng**, không cần crash. Đặc biệt:
+
+- UI đứng > 0,5s ở bất kỳ bước nào → có command quay lại main thread.
+- Toast "thành công" nhưng side effect sai chỗ → sai tên khoá IPC.
+- Màn hình trắng > 1s → lazy chunk/lỗi runtime.
+
+## Phần **không** test được bằng tay — cần đầu tư sau
+
+| Thiếu | Cách xử lý |
+|---|---|
+| Tên tham số IPC (loại bug B1) | `tauri-specta` sinh wrapper `invoke` có kiểu → sai tên thành lỗi build |
+| Logic thuần trong FE (stats, toc, điều kiện rescan) | Tách ra `features/*/model.ts` + test bằng `node --test --experimental-strip-types` (Node 26, không cần cài gì) |
+| Render component (TOC, popover, toast) | `vitest` + `@testing-library/react` (cần `pnpm add -D`, hiện bị chặn bởi pnpm store read-only) |
+| Reader với sách lớn thật (100 MB, 500 chương) | Đo bằng release build + `Instant::now()` trong bench test |
+
+## Trạng thái tự động hiện tại
+
+`cargo test --lib`: **21 test**, 0,5s, không cần mạng / không cần đọc `~/.config`.
+
+- 7 `char_*`: hợp đồng reader cho md/txt/epub/cbz/pdf + export EPUB + `extract_xml_tag`.
+- 3 unit test `features/reader/markdown.rs`.
+- 10 test cũ (gồm 2 test dùng fixture trong thư viện thật nên có thể tự skip trên máy khác).
+- 1 bench `test_bench_scan_library`: in cold/warm, assert cache trả dữ liệu giống hệt.
+
+`cargo clippy --lib`: 2 warning còn lại là `send_markdown` 9 tham số — sẽ hết khi settings vào `tauri::State` (nhát 4.6).

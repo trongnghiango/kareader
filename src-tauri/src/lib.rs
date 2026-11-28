@@ -82,7 +82,7 @@ impl Default for AppSettings {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub struct BookMetadata {
     pub id: String,
     pub path: String,
@@ -986,7 +986,7 @@ fn export_markdown_to_epub_blocking(
 
 
 
-fn get_pdf_info(path: &Path) -> (String, String, usize) {
+fn get_pdf_info(path: &Path) -> PdfInfo {
     // `pdfinfo` tốn ~29 ms/lần; trước đây mỗi lần lật trang PDF đều gọi lại.
     let cache_key = get_file_cache_key(path);
     if let Ok(cache) = pdf_info_cache().lock() {
@@ -1030,8 +1030,11 @@ fn get_pdf_info(path: &Path) -> (String, String, usize) {
     info
 }
 
-fn pdf_info_cache() -> &'static Mutex<HashMap<String, (String, String, usize)>> {
-    static CACHE: OnceLock<Mutex<HashMap<String, (String, String, usize)>>> = OnceLock::new();
+/// Kết quả `pdfinfo`: (title, author, total_pages).
+type PdfInfo = (String, String, usize);
+
+fn pdf_info_cache() -> &'static Mutex<HashMap<String, PdfInfo>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, PdfInfo>>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
@@ -1387,7 +1390,7 @@ mod tests {
             warm,
             books.len()
         );
-        assert_eq!(books.len(), books_cached.len(), "cache không được đổi kết quả");
+        assert_eq!(books, books_cached, "cache phải trả về dữ liệu giống hệt lần quét đầu");
         for b in &books {
             let cover_size = b.cover_data_url.as_ref().map(|s| s.len()).unwrap_or(0);
             println!("Book: {:<35} format: {:<5} cover_len: {} bytes", b.title, b.format, cover_size);
@@ -1397,12 +1400,16 @@ mod tests {
     #[test]
     fn test_epub_reader() {
         if let Some(path) = resolve_test_file("Ghi chép mới.epub") {
-            let res = open_book_reader_blocking(path);
+            let res = open_book_reader_blocking(path.clone());
             assert!(res.is_ok(), "Failed to open epub: {:?}", res.err());
             let session = res.unwrap();
             println!("Title: {}", session.title);
             println!("Chapters: {}", session.total_chapters);
             println!("TOC: {:?}", session.toc);
+
+            // CHAR-BUG B7: index vượt biên rơi về chương 0 thay vì lỗi.
+            let oob = get_book_chapter_blocking(path, 99_999).unwrap();
+            assert_eq!(oob.chapter_index, 0);
         }
     }
 
@@ -1421,6 +1428,16 @@ mod tests {
             let ch2 = get_book_chapter_blocking(path, 1).unwrap();
             assert_eq!(ch2.chapter_index, 1);
             assert!(ch2.html.contains("data:image/jpeg;base64,"));
+
+            // Trang đã render phải nằm trong cache để lần sau không chạy pdftoppm lại.
+            let cached_pages = fs::read_dir(get_cache_dir())
+                .map(|d| {
+                    d.filter_map(|e| e.ok())
+                        .filter(|e| e.file_name().to_string_lossy().starts_with("page-"))
+                        .count()
+                })
+                .unwrap_or(0);
+            assert!(cached_pages >= 1, "phải có ít nhất 1 trang PDF trong cache");
         }
     }
 
@@ -1470,6 +1487,10 @@ mod tests {
         let ch2 = get_book_chapter_blocking(test_cbz_path.to_string(), 1).unwrap();
         assert_eq!(ch2.chapter_index, 1);
         assert!(ch2.html.contains(r#"<img src="data:image/png;base64,"#));
+
+        // CHAR-BUG B7: trang vượt biên rơi về trang 0.
+        let oob = get_book_chapter_blocking(test_cbz_path.to_string(), 99).unwrap();
+        assert_eq!(oob.chapter_index, 0);
 
         let _ = fs::remove_file(test_cbz_path);
     }
@@ -1682,5 +1703,105 @@ echo hello
             Some("Có thuộc tính")
         );
         assert_eq!(extract_xml_tag("<information></information>", "name"), None);
+    }
+
+    #[test]
+    fn char_export_epub_uses_the_requested_path() {
+        // Khoá phía Rust của bug B1: hàm phải ghi đúng đường dẫn được yêu cầu và
+        // trả về chính đường dẫn đó, không rơi về thư mục thư viện.
+        let out = std::env::temp_dir().join(format!(
+            "kareader_export_{}.epub",
+            std::process::id()
+        ));
+        let _ = fs::remove_file(&out);
+
+        let written = export_markdown_to_epub_blocking(
+            "Tiêu đề kiểm thử".to_string(),
+            "Ka".to_string(),
+            "# Tiêu đề kiểm thử\n\nNội dung **đậm**.\n\n- một\n- hai\n".to_string(),
+            Some(out.to_string_lossy().to_string()),
+        )
+        .expect("export epub");
+
+        assert_eq!(
+            PathBuf::from(&written),
+            out,
+            "export phải ghi đúng đường dẫn được yêu cầu"
+        );
+
+        let bytes = fs::read(&out).expect("đọc lại epub vừa ghi");
+        assert!(bytes.len() > 200, "epub quá nhỏ: {} bytes", bytes.len());
+
+        let archive =
+            zip::ZipArchive::new(std::io::Cursor::new(bytes)).expect("epub phải là zip hợp lệ");
+        let names: Vec<String> = archive.file_names().map(|s| s.to_string()).collect();
+        assert!(
+            names.iter().any(|n| n == "mimetype"),
+            "thiếu mimetype: {:?}",
+            names
+        );
+        assert!(
+            names.iter().any(|n| n == "META-INF/container.xml"),
+            "thiếu container.xml: {:?}",
+            names
+        );
+        assert!(
+            names.iter().any(|n| n.ends_with(".opf")),
+            "thiếu OPF: {:?}",
+            names
+        );
+
+        let _ = fs::remove_file(&out);
+    }
+
+    #[test]
+    fn char_save_and_read_roundtrip() {
+        let p = std::env::temp_dir().join(format!("kareader_rt_{}.md", std::process::id()));
+        let content = "# Tiêu đề\n\nnội dung tiếng Việt có dấu\n";
+
+        let returned = save_markdown_file_blocking(
+            p.to_string_lossy().to_string(),
+            content.to_string(),
+        )
+        .expect("ghi file");
+        assert_eq!(returned, p.to_string_lossy());
+
+        let back = read_text_file_blocking(p.to_string_lossy().to_string()).expect("đọc lại");
+        assert_eq!(back, content);
+
+        let missing = read_text_file_blocking(
+            std::env::temp_dir()
+                .join("kareader_khong_ton_tai.md")
+                .to_string_lossy()
+                .to_string(),
+        );
+        assert!(missing.is_err());
+        assert!(missing.unwrap_err().contains("không tồn tại"));
+
+        let _ = fs::remove_file(&p);
+    }
+
+    #[test]
+    fn char_offline_connection_fails_fast_and_clearly() {
+        // Bước 11 của checklist: Kindle offline phải báo lỗi rõ và không treo UI.
+        let t0 = std::time::Instant::now();
+        let err = crate::features::sync::service::test_connection(
+            "127.0.0.1".to_string(),
+            1,
+            Some("root".to_string()),
+            Some(String::new()),
+        )
+        .expect_err("127.0.0.1:1 phải thất bại");
+        let elapsed = t0.elapsed();
+
+        assert!(
+            elapsed < Duration::from_secs(6),
+            "phải fail nhanh, thực tế {:?}",
+            elapsed
+        );
+        assert!(
+            err.contains("Không thể kết nối tới KOReader"),
+            "thông điệp lỗi phải giữ nguyên: {err}"
+        );
     }
 }
