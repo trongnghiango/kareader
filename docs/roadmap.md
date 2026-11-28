@@ -8,11 +8,11 @@
 | # | Tiêu chí | Lệnh kiểm | Hiện tại |
 |---|---|---|---|
 | 1 | Không file nguồn nào > 400 dòng | `find src src-tauri/src -name '*.rs' -o -name '*.ts*' \| xargs wc -l \| sort -rn \| head` | ❌ 4 file vượt (1509, 750, 673, 626) |
-| 2 | 4 luật L1–L4 xanh | `scripts/check-layers.sh` | ❌ chưa có script |
+| 2 | 4 luật L1–L4 xanh | `pnpm check:layers` | ✅ chạy trong `pnpm build` (sau B1+D1) |
 | 3 | 0 warning | `cargo clippy --lib`, `tsc -b` | ✅ 0 clippy / 0 tsc (đạt sau A2) |
 | 4 | `cargo test` ≥ 30 + smoke 5 bước xanh | `cargo test --lib` | ⚠️ 28 test, startup smoke ✅ |
 | 5 | 4 command nóng trả `AppError`, không `Result<_, String>` | `grep -n "Result<.*, String>" src-tauri/src/features` | ❌ còn toàn bộ |
-| 6 | `invoke` chỉ tồn tại trong `src/shared/ipc.ts` | `grep -rn "invoke[<(]" src --exclude=ipc.ts` | ❌ 23 chỗ (22 `App.tsx`, 1 `ReaderView`) |
+| 6 | `invoke` chỉ tồn tại trong `src/shared/ipc.ts` | `pnpm check:layers` | ✅ 0 chỗ ngoài `ipc.ts` (sau B1) |
 
 Đạt 6/6 = xong. Mỗi nhát cắt phải làm xanh thêm ít nhất 1 tiêu chí, không được làm đỏ tiêu chí đã xanh.
 
@@ -25,8 +25,8 @@
 | `features/library/` | 241 | scan, import, meta, cover — xong |
 | `features/sync/` | 121 | service | 
 | `shared/` | 290 | cache, pdf, sftp |
-| Frontend `src/**` | **3.532** | 0 test, 23 `invoke`, không có lớp `ipc/` |
-| — `App.tsx` | 750 | 22 `invoke`, 22 `useState` |
+| Frontend `src/**` | **3.640** | 0 test, IPC đã có lớp (`shared/ipc.ts`) |
+| — `App.tsx` | 755 | 0 `invoke`, 22 `useState` |
 | — `ReaderView.tsx` | 673 | 12 `useState`, 6 `useEffect` localStorage |
 | — `CornerHUD.tsx` | 626 | 4 popover |
 | — `KualInstallModal.tsx` | 317 | 3 màn hình trong 1 return |
