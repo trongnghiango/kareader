@@ -59,8 +59,8 @@
 
 | # | Việc | Delta dự kiến | Rủi ro |
 |---|---|---|---|
-| C1 | Session cache EPUB/CBZ (`Mutex<Option<Doc>>` trong State) | chuyển chương: re-parse → O(1) | trung bình |
-| C2 | Custom protocol cho ảnh (`book://`) | −33 % payload trang, bỏ decode base64 | trung bình — đổi contract FE |
+| C1 | Session cache EPUB/CBZ | ✅ 08/2026 — EPUB 2,8→1,3 ms (đo được; zip parse không phải nút thắt) | — |
+| C2 | Custom protocol cho ảnh (`book://`) | ✅ 08/2026 — lật trang CBZ 21,8→0,26 ms; HTML 884 KB→248 B | ⚠️ cần 1 lần kiểm tay: ảnh có vẽ trong WebKitGTK |
 | C3 | Disk index thư viện | cold start 59 ms → < 10 ms với 100 sách | thấp |
 
 ### Nhóm D — Hạ tầng (làm song song khi B bắt đầu)
