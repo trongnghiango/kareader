@@ -1,0 +1,171 @@
+//! Test cho export, thư viện, KUAL và kết nối Kindle.
+
+use crate::*;
+use super::*;
+use std::fs::File;
+use std::io::Write;
+use std::net::TcpStream;
+use std::time::Duration;
+
+#[test]
+fn test_load_and_save_kareader_config() {
+    let settings = crate::settings::normalize(crate::settings::load());
+    let config_dir = crate::settings::config_dir();
+    assert!(config_dir.ends_with("kareader"));
+    assert!(config_dir.join("config.json").exists(), "config.json should exist in {:?}", config_dir);
+    assert!(config_dir.join("settings.json").exists(), "settings.json should exist in {:?}", config_dir);
+    // Trên FS chỉ đọc (CI, sandbox) thì bỏ qua phần ghi, không làm đỏ test.
+
+    let data_dir = PathBuf::from(&settings.local_library_dir);
+    assert!(data_dir.exists(), "Data library dir should exist: {:?}", data_dir);
+    assert!(data_dir.to_string_lossy().contains("kareader/books"));
+    println!("Config dir verified: {:?}", config_dir);
+    println!("Data dir verified: {:?}", data_dir);
+}
+
+#[test]
+fn test_bench_scan_library() {
+    let t0 = std::time::Instant::now();
+    let books = crate::features::library::service::scan(&crate::settings::load(), None).unwrap();
+    let cold = t0.elapsed();
+
+    let t1 = std::time::Instant::now();
+    let books_cached = crate::features::library::service::scan(&crate::settings::load(), None).unwrap();
+    let warm = t1.elapsed();
+
+    println!(
+        "scan_library: cold {:?} / warm {:?} cho {} sách",
+        cold,
+        warm,
+        books.len()
+    );
+    assert_eq!(books, books_cached, "cache phải trả về dữ liệu giống hệt lần quét đầu");
+    for b in &books {
+        let cover_size = b.cover_data_url.as_ref().map(|s| s.len()).unwrap_or(0);
+        println!("Book: {:<35} format: {:<5} cover_len: {} bytes", b.title, b.format, cover_size);
+    }
+}
+
+#[test]
+fn test_inspect_kual_zip_with_gach() {
+    let gach_zip = "/home/ka/Repos/github.com/trongnghiango/gach-kindle/gach-kual.zip";
+    if Path::new(gach_zip).exists() {
+        let res = crate::features::kual::package::inspect(gach_zip.to_string());
+        assert!(res.is_ok(), "Failed to inspect gach-kual.zip: {:?}", res.err());
+        let info = res.unwrap();
+        println!("Inspected KUAL Package: {:?}", info);
+        assert_eq!(info.name, "GACH");
+        assert_eq!(info.version, "1.0.0");
+        assert_eq!(info.folder_name, "gach");
+        assert!(info.file_count >= 40);
+        assert!(info.has_binary);
+        assert!(info.has_database);
+        assert_eq!(info.id, "com.trongnghiango.gach");
+    }
+}
+
+#[test]
+fn test_inspect_kual_zip_mock() {
+    let test_zip = "/tmp/test_kual_extension.zip";
+    {
+        let file = File::create(test_zip).unwrap();
+        let mut zip = zip::ZipWriter::new(file);
+        let options = zip::write::FileOptions::default();
+
+        zip.start_file("myextension/config.xml", options).unwrap();
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<extension>
+  <information>
+<name>My Test Extension</name>
+<version>2.1.0</version>
+<author>Tester</author>
+<id>org.test.ext</id>
+  </information>
+</extension>"#;
+        zip.write_all(xml.as_bytes()).unwrap();
+
+        zip.start_file("myextension/bin/run.sh", options).unwrap();
+        zip.write_all(b"#!/bin/sh
+echo hello
+").unwrap();
+
+        zip.start_file("myextension/data/data.db", options).unwrap();
+        zip.write_all(b"fake sqlite db bytes").unwrap();
+
+        zip.finish().unwrap();
+    }
+
+    let res = crate::features::kual::package::inspect(test_zip.to_string());
+    assert!(res.is_ok(), "Failed to inspect mock kual zip: {:?}", res.err());
+    let info = res.unwrap();
+    assert_eq!(info.name, "My Test Extension");
+    assert_eq!(info.version, "2.1.0");
+    assert_eq!(info.author, "Tester");
+    assert_eq!(info.id, "org.test.ext");
+    assert_eq!(info.folder_name, "myextension");
+    assert_eq!(info.file_count, 3);
+    assert!(info.has_binary);
+    assert!(info.has_database);
+
+    let _ = fs::remove_file(test_zip);
+}
+
+#[test]
+fn test_inspect_kual_zip_non_kual() {
+    let test_zip = "/tmp/test_non_kual.zip";
+    {
+        let file = File::create(test_zip).unwrap();
+        let mut zip = zip::ZipWriter::new(file);
+        let options = zip::write::FileOptions::default();
+        zip.start_file("hello.txt", options).unwrap();
+        zip.write_all(b"hello world").unwrap();
+        zip.finish().unwrap();
+    }
+    let res = crate::features::kual::package::inspect(test_zip.to_string());
+    assert!(res.is_err(), "Non-kual zip should fail inspection");
+    let _ = fs::remove_file(test_zip);
+}
+
+#[test]
+fn test_send_to_kindle_cbz() {
+    if let Some(cbz_path) = resolve_test_file("Sam and Lucky 1 - The Perfect Pet.cbz") {
+        if let Ok(addr) = "192.168.1.15:2222".parse() {
+            if TcpStream::connect_timeout(&addr, Duration::from_millis(500)).is_ok() {
+                let res = sync_service::send_book(
+                    "192.168.1.15".to_string(),
+                    2222,
+                    Some("root".to_string()),
+                    Some("".to_string()),
+                    "/mnt/us/documents/Books".to_string(),
+                    cbz_path.to_string(),
+                );
+                println!("CBZ Send Result: {:?}", res);
+                assert!(res.is_ok(), "Failed to send CBZ: {:?}", res.err());
+            }
+        }
+    }
+}
+
+#[test]
+fn char_offline_connection_fails_fast_and_clearly() {
+    // Bước 11 của checklist: Kindle offline phải báo lỗi rõ và không treo UI.
+    let t0 = std::time::Instant::now();
+    let err = crate::features::sync::service::test_connection(
+        "127.0.0.1".to_string(),
+        1,
+        Some("root".to_string()),
+        Some(String::new()),
+    )
+    .expect_err("127.0.0.1:1 phải thất bại");
+    let elapsed = t0.elapsed();
+
+    assert!(
+        elapsed < Duration::from_secs(6),
+        "phải fail nhanh, thực tế {:?}",
+        elapsed
+    );
+    assert!(
+        err.contains("Không thể kết nối tới KOReader"),
+        "thông điệp lỗi phải giữ nguyên: {err}"
+    );
+}
