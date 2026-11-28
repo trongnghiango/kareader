@@ -1949,4 +1949,114 @@ echo hello
             }
         }
     }
+
+    // ---------------------------------------------------------------------
+    // Characterization tests: khoá hành vi HIỆN TẠI trước khi tách 1.952
+    // dòng lib.rs thành features/. Đặc điểm bắt buộc: hermetic — không cần
+    // fixture ngoài đĩa, không mạng, không đọc/ghi ~/.config.
+    // Test ghi nhận hành vi còn SAI được đánh dấu CHAR-BUG + mã bug trong
+    // docs/audit/2026-11-26-codebase-audit.md; khi sửa bug thì đổi assert,
+    // không xoá test.
+    // ---------------------------------------------------------------------
+
+    fn write_temp(name: &str, content: &str) -> PathBuf {
+        let p = std::env::temp_dir().join(format!("kareader_char_{}_{}", std::process::id(), name));
+        fs::write(&p, content).expect("ghi fixture tạm");
+        p
+    }
+
+    #[test]
+    fn char_md_open_reader_contract() {
+        let content = "# Tiêu đề\n\nMột đoạn **đậm** và `code`.\n";
+        let p = write_temp("contract.md", content);
+
+        let s = open_book_reader(p.to_string_lossy().to_string()).unwrap();
+        assert_eq!(s.format, "md");
+        assert_eq!(s.title, "Tiêu đề");
+        assert_eq!(s.total_chapters, 1);
+        assert_eq!(s.current_chapter, 0);
+        assert_eq!(s.raw_text.as_deref(), Some(content));
+        assert!(s.chapter_html.contains("<strong>đậm</strong>"));
+        assert!(s.chapter_html.contains("<code>code</code>"));
+
+        let _ = fs::remove_file(&p);
+    }
+
+    #[test]
+    fn char_md_toc_from_headings() {
+        let p = write_temp("toc.md", "# Chương A\n\n## Mục B\n\n### Mục C\n\nnội dung\n");
+
+        let s = open_book_reader(p.to_string_lossy().to_string()).unwrap();
+        assert_eq!(s.title, "Chương A");
+        assert_eq!(s.toc.len(), 3);
+        assert_eq!(s.toc[0].title, "Chương A");
+        assert_eq!(s.toc[1].title, "• Mục B");
+        assert_eq!(s.toc[2].title, "  – Mục C");
+        // CHAR: mọi heading của .md trỏ về chapter 0 (chưa có phân chương thật).
+        assert!(s.toc.iter().all(|i| i.chapter_index == 0));
+
+        let _ = fs::remove_file(&p);
+    }
+
+    #[test]
+    fn char_md_chapter_index_out_of_range_is_zero() {
+        // CHAR-BUG B7: index vượt biên âm thầm trả chương 0 thay vì lỗi.
+        let p = write_temp("oob.md", "# Chỉ một chương\n\nnội dung\n");
+
+        let ch = get_book_chapter(p.to_string_lossy().to_string(), 99).unwrap();
+        assert_eq!(ch.chapter_index, 0);
+        assert!(ch.html.contains("Chỉ một chương"));
+
+        let _ = fs::remove_file(&p);
+    }
+
+    #[test]
+    fn char_txt_lf_paragraphs() {
+        let p = write_temp("lf.txt", "đoạn 1\n\nđoạn 2\n\nđoạn 3\n");
+
+        let s = open_book_reader(p.to_string_lossy().to_string()).unwrap();
+        assert_eq!(s.format, "txt");
+        assert_eq!(s.total_chapters, 1);
+        assert_eq!(s.chapter_html.matches("<p ").count(), 3);
+        assert!(s.raw_text.is_some());
+
+        let _ = fs::remove_file(&p);
+    }
+
+    #[test]
+    fn char_txt_crlf_is_one_paragraph() {
+        // CHAR-BUG B3: file CRLF (Windows) không tách được đoạn và để lọt '\r'.
+        // Khi sửa bug: đổi 1 -> 2 và bỏ assert '\r'.
+        let p = write_temp("crlf.txt", "đoạn 1\r\n\r\nđoạn 2\r\n");
+
+        let s = open_book_reader(p.to_string_lossy().to_string()).unwrap();
+        assert_eq!(s.chapter_html.matches("<p ").count(), 1);
+        assert!(s.chapter_html.contains("\r<br/>"));
+
+        let _ = fs::remove_file(&p);
+    }
+
+    #[test]
+    fn char_txt_escapes_html() {
+        let p = write_temp("escape.txt", "a < b & c > d\n");
+
+        let s = open_book_reader(p.to_string_lossy().to_string()).unwrap();
+        assert!(s.chapter_html.contains("a &lt; b &amp; c &gt; d"));
+        assert!(!s.chapter_html.contains("< b"));
+
+        let _ = fs::remove_file(&p);
+    }
+
+    #[test]
+    fn char_extract_xml_tag() {
+        assert_eq!(
+            extract_xml_tag("<information><name>Ext</name></information>", "name").as_deref(),
+            Some("Ext")
+        );
+        assert_eq!(
+            extract_xml_tag(r#"<name lang="vi">Có thuộc tính</name>"#, "name").as_deref(),
+            Some("Có thuộc tính")
+        );
+        assert_eq!(extract_xml_tag("<information></information>", "name"), None);
+    }
 }
