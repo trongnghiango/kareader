@@ -169,3 +169,47 @@ fn char_offline_connection_fails_fast_and_clearly() {
         "thông điệp lỗi phải giữ nguyên: {err}"
     );
 }
+
+#[test]
+fn char_prepare_for_send_epub_produces_a_file() {
+    // Hàm này là chỗ nối documents ↔ sync; command gọi nó trước khi gửi.
+    let dir = std::env::temp_dir().join(format!("kareader_send_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let path = crate::features::documents::service::prepare_for_send(
+        "Bài gửi thử",
+        "Ka",
+        "# Bài gửi thử\n\nnội dung\n",
+        true,
+        &dir,
+    )
+    .expect("chuẩn bị epub");
+
+    assert_eq!(path.extension().and_then(|e| e.to_str()), Some("epub"));
+    assert!(path.exists(), "file epub phải tồn tại: {:?}", path);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn char_prepare_for_send_md_sanitises_the_filename() {
+    let dir = std::env::temp_dir().join(format!("kareader_send_md_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let path = crate::features::documents::service::prepare_for_send(
+        "Tên/Có:Ký tự*Lạ?",
+        "Ka",
+        "nội dung\n",
+        false,
+        &dir,
+    )
+    .expect("chuẩn bị md");
+
+    assert_eq!(path.extension().and_then(|e| e.to_str()), Some("md"));
+    let name = path.file_name().unwrap().to_string_lossy().to_string();
+    assert!(!name.contains('/') && !name.contains(':') && !name.contains('*') && !name.contains('?'),
+        "tên file phải được làm sạch: {name}");
+    assert!(path.exists());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

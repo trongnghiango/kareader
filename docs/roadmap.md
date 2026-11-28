@@ -7,10 +7,10 @@
 
 | # | Tiêu chí | Lệnh kiểm | Hiện tại |
 |---|---|---|---|
-| 1 | Không file nguồn nào > 400 dòng | `find src src-tauri/src -name '*.rs' -o -name '*.ts*' \| xargs wc -l \| sort -rn \| head` | ⚠️ frontend xong (max 349); **`lib.rs` còn 1.173** |
+| 1 | Không file nguồn nào > 400 dòng | `find src src-tauri/src -name '*.rs' -o -name '*.ts*' \| xargs wc -l \| sort -rn \| head` | ✅ max 375 (`lib.rs`; trước 1.509) |
 | 2 | 4 luật L1–L4 xanh | `pnpm check:layers` | ✅ chạy trong `pnpm build` (sau B1+D1) |
 | 3 | 0 warning | `cargo clippy --lib`, `tsc -b` | ✅ 0 clippy / 0 tsc (đạt sau A2) |
-| 4 | `cargo test` ≥ 30 + smoke 5 bước xanh | `cargo test --lib` | ⚠️ 28 test, startup smoke ✅ |
+| 4 | `cargo test` ≥ 30 + smoke 5 bước xanh | `cargo test --lib` | ⚠️ **30 test** ✅, smoke startup ✅; 5 bước UI vẫn cần mắt |
 | 5 | 4 command nóng trả `AppError`, không `Result<_, String>` | `grep -n "Result<.*, String>" src-tauri/src/features` | ❌ còn toàn bộ |
 | 6 | `invoke` chỉ tồn tại trong `src/shared/ipc.ts` | `pnpm check:layers` | ✅ 0 chỗ ngoài `ipc.ts` (sau B1) |
 
@@ -20,7 +20,7 @@
 
 | Khu vực | Dòng | Nhận xét |
 |---|--:|---|
-| `src-tauri/src/lib.rs` | **1.173** | còn 16 command + theme/fonts/export |
+| `src-tauri/src/lib.rs` | **375** | chỉ còn 16 command + `run()` |
 | `features/reader/` | 521 | epub, cbz, pdf, txt, markdown — xong |
 | `features/library/` | 241 | scan, import, meta, cover — xong |
 | `features/sync/` | 121 | service | 
