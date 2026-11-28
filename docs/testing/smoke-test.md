@@ -50,6 +50,34 @@ Fail = **thấy khác kỳ vọng**, không cần crash. Đặc biệt:
 - Toast "thành công" nhưng side effect sai chỗ → sai tên khoá IPC.
 - Màn hình trắng > 1s → lazy chunk/lỗi runtime.
 
+## Cách kiểm ảnh `book://` mà không cần bấm chuột
+
+Đã dùng một lần để xác nhận C2 hoạt động (ảnh render đúng `2480x1750` trong
+WebKitGTK). Kỹ thuật: thêm tạm một nhánh trong `setup` đọc env
+`KAREADER_SMOKE_CBZ`, mở sách để nạp phiên đọc, rồi `win.eval()` chèn vào DOM:
+
+```js
+document.body.innerHTML =
+  '<div style="position:fixed;inset:0;background:#111;display:flex;align-items:center;justify-content:center;z-index:99999">' +
+  '<img id="smokeimg" src="book://localhost/cbz/0" style="max-width:92%;max-height:92%">' +
+  '<div id="smoketext" style="position:fixed;top:10px;left:10px;font:bold 22px monospace;color:#0f0;background:#000;padding:6px">LOADING</div>' +
+  '</div>';
+img.onload = () => txt.textContent = 'OK ' + img.naturalWidth + 'x' + img.naturalHeight;
+img.onerror = () => txt.textContent = 'FAIL';
+```
+
+Rồi chụp đúng cửa sổ app:
+
+```bash
+GEOM=$(hyprctl clients -j | jq -r '.[] | select(.class=="kareader") | "\(.at[0]),\(.at[1]) \(.size[0])x\(.size[1])"' | head -1)
+grim -g "$GEOM" smoke.png
+```
+
+Ghi chú: `win.eval()` gọi `window.__TAURI__.core.invoke` **không** tới được Rust
+dù `withGlobalTauri: true`, nên đừng dùng invoke làm kênh báo kết quả — dùng DOM
++ ảnh chụp. Nhớ gỡ nhánh smoke trước khi commit (`git show HEAD:src-tauri/src/lib.rs`
+là cách sạch nhất để phục hồi).
+
 ## Phần **không** test được bằng tay — cần đầu tư sau
 
 | Thiếu | Cách xử lý |
