@@ -1,5 +1,22 @@
 import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from 'react';
-import { invoke, isTauri } from '@tauri-apps/api/core';
+import { isTauri } from '@tauri-apps/api/core';
+import {
+  exportMarkdownToEpub,
+  getSystemFonts,
+  importFileToLibrary,
+  inspectKualZip,
+  installKualExtension,
+  loadOmarchyTheme,
+  loadSettings,
+  openBookReader,
+  readTextFile,
+  saveMarkdownFile,
+  saveSettings,
+  scanLibrary,
+  sendBookToKindle,
+  sendMarkdownToKindle,
+  testKindleConnection,
+} from './shared/ipc';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { CornerHUD } from './components/CornerHUD';
@@ -14,9 +31,7 @@ import {
   EditorDocument,
   KualInstallResult,
   KualPackageInfo,
-  OmarchyTheme,
   ReaderSession,
-  TransferResult,
 } from './types';
 import { CheckCircle2, AlertCircle, X, Upload } from 'lucide-react';
 
@@ -104,7 +119,7 @@ export const App: React.FC = () => {
   // Apply Omarchy Theme
   const applyTheme = useCallback(async () => {
     try {
-      const theme = await invoke<OmarchyTheme>('load_omarchy_theme');
+      const theme = await loadOmarchyTheme();
       const root = document.documentElement;
       root.style.setProperty('--bg', theme.background);
       root.style.setProperty('--bg-dark', theme.dark_background);
@@ -121,11 +136,11 @@ export const App: React.FC = () => {
   const checkConnection = useCallback(async () => {
     setCheckingConnection(true);
     try {
-      await invoke<string>('test_kindle_connection', {
+      await testKindleConnection({
         ip: settings.kindle_ip,
         port: settings.kindle_port,
-        user: settings.kindle_user || 'root',
-        password: settings.kindle_password || '',
+        user: settings.kindle_user,
+        password: settings.kindle_password,
       });
       setKindleConnected(true);
     } catch {
@@ -139,7 +154,7 @@ export const App: React.FC = () => {
   const refreshLibrary = useCallback(async () => {
     setLoadingBooks(true);
     try {
-      const list = await invoke<BookMetadata[]>('scan_library', { customDir: null });
+      const list = await scanLibrary();
       setBooks(list);
     } catch (e: any) {
       notify(`Lỗi quét thư viện: ${String(e)}`, 'error');
@@ -153,7 +168,7 @@ export const App: React.FC = () => {
     applyTheme();
 
     // Load system fonts
-    invoke<string[]>('get_system_fonts')
+    getSystemFonts()
       .then((f) => setFonts(f))
       .catch(() => {});
 
@@ -170,7 +185,7 @@ export const App: React.FC = () => {
     window.addEventListener('keydown', handleGlobalKeyDown);
 
     // Load settings with strict font sanitization
-    invoke<AppSettings>('load_settings')
+    loadSettings()
       .then((loaded) => {
         const cleanFont =
           loaded.editor_font && loaded.editor_font.toLowerCase() !== 'omarchy'
@@ -207,7 +222,7 @@ export const App: React.FC = () => {
               if (paths.length === 1 && paths[0].toLowerCase().endsWith('.zip')) {
                 try {
                   notify(`Đang phân tích gói KUAL: ${paths[0].split('/').pop()}...`, 'success');
-                  const info = await invoke<KualPackageInfo>('inspect_kual_zip', { zipPath: paths[0] });
+                  const info = await inspectKualZip(paths[0]);
                   setKualPackageInfo(info);
                   setIsKualModalOpen(true);
                   return;
@@ -220,7 +235,7 @@ export const App: React.FC = () => {
               let firstImportedPath = '';
               for (const p of paths) {
                 try {
-                  const dest = await invoke<string>('import_file_to_library', { sourcePath: p });
+                  const dest = await importFileToLibrary(p);
                   if (!firstImportedPath) firstImportedPath = dest;
                 } catch (err: any) {
                   notify(`Lỗi nạp ${p}: ${String(err)}`, 'error');
@@ -235,7 +250,7 @@ export const App: React.FC = () => {
                 (firstImportedPath.endsWith('.md') || firstImportedPath.endsWith('.txt'))
               ) {
                 try {
-                  const content = await invoke<string>('read_text_file', { path: firstImportedPath });
+                  const content = await readTextFile(firstImportedPath);
                   const fname = firstImportedPath.split('/').pop() || 'tai-lieu.md';
                   setCurrentDoc({
                     path: firstImportedPath,
@@ -276,7 +291,7 @@ export const App: React.FC = () => {
 
   // Save Settings
   const handleSaveSettings = async (newSettings: AppSettings) => {
-    await invoke('save_settings', { settings: newSettings });
+    await saveSettings(newSettings);
     setSettings(newSettings);
     notify('Đã lưu cấu hình KOReader & Thư viện', 'success');
     refreshLibrary();
@@ -287,7 +302,7 @@ export const App: React.FC = () => {
   const handleSelectFont = async (font: string) => {
     const updated = { ...settings, editor_font: font };
     setSettings(updated);
-    await invoke('save_settings', { settings: updated });
+    await saveSettings(updated);
     notify(`Đã chọn font: ${font}`, 'success');
   };
 
@@ -299,12 +314,7 @@ export const App: React.FC = () => {
 
   // Test Connection
   const handleTestConnection = async (ip: string, port: number, user: string, password: string) => {
-    return await invoke<string>('test_kindle_connection', {
-      ip,
-      port,
-      user,
-      password,
-    });
+    return await testKindleConnection({ ip, port, user, password });
   };
 
   // Save Document DIRECTLY to File
@@ -322,10 +332,7 @@ export const App: React.FC = () => {
     }
 
     try {
-      await invoke<string>('save_markdown_file', {
-        path: targetPath,
-        content: contentToSave,
-      });
+      await saveMarkdownFile(targetPath, contentToSave);
 
       setCurrentDoc((prev) => ({
         ...prev,
@@ -391,7 +398,7 @@ export const App: React.FC = () => {
       });
       if (selected && typeof selected === 'string') {
         notify(`Đang mở: ${selected}...`, 'success');
-        const content = await invoke<string>('read_text_file', { path: selected });
+        const content = await readTextFile(selected);
         const filename = selected.split('/').pop() || 'tai-lieu.md';
 
         setCurrentDoc({
@@ -414,7 +421,7 @@ export const App: React.FC = () => {
   const handleEditBook = async (book: BookMetadata) => {
     try {
       notify(`Đang nạp "${book.filename}" để chỉnh sửa...`, 'success');
-      const content = await invoke<string>('read_text_file', { path: book.path });
+      const content = await readTextFile(book.path);
       setCurrentDoc({
         path: book.path,
         filename: book.filename,
@@ -450,11 +457,11 @@ export const App: React.FC = () => {
     const modeStr = asEpub ? 'EPUB' : 'Markdown (.md)';
 
     notify(`Đang đồng bộ dạng ${modeStr} sang KOReader qua Wi-Fi...`, 'success');
-    const res = await invoke<TransferResult>('send_markdown_to_kindle', {
+    const res = await sendMarkdownToKindle({
       ip: settings.kindle_ip,
       port: settings.kindle_port,
-      user: settings.kindle_user || 'root',
-      password: settings.kindle_password || '',
+      user: settings.kindle_user,
+      password: settings.kindle_password,
       remoteDir: settings.remote_books_dir,
       title: currentDoc.filename,
       author: currentDoc.author || 'Ka',
@@ -475,11 +482,11 @@ export const App: React.FC = () => {
 
   // Sync single book file from library to Kindle
   const handleSyncBookToKindle = async (localPath: string) => {
-    const res = await invoke<TransferResult>('send_book_to_kindle', {
+    const res = await sendBookToKindle({
       ip: settings.kindle_ip,
       port: settings.kindle_port,
-      user: settings.kindle_user || 'root',
-      password: settings.kindle_password || '',
+      user: settings.kindle_user,
+      password: settings.kindle_password,
       remoteDir: settings.remote_books_dir,
       localPath,
     });
@@ -518,7 +525,7 @@ export const App: React.FC = () => {
       });
       if (selected && typeof selected === 'string') {
         notify('Đang sao chép file vào thư viện...', 'success');
-        const imported = await invoke<string>('import_file_to_library', { sourcePath: selected });
+        const imported = await importFileToLibrary(selected);
         notify(`Đã nạp thành công: ${imported}`, 'success');
         refreshLibrary();
       }
@@ -531,7 +538,7 @@ export const App: React.FC = () => {
   const handleOpenBook = async (book: BookMetadata) => {
     try {
       notify(`Đang mở "${book.title}" trong chế độ đọc...`, 'success');
-      const session = await invoke<ReaderSession>('open_book_reader', { path: book.path });
+      const session = await openBookReader(book.path);
       setReadingSession(session);
       setCurrentTab('reader');
     } catch (e: any) {
@@ -554,7 +561,7 @@ export const App: React.FC = () => {
       });
       if (selected && typeof selected === 'string') {
         notify(`Đang phân tích gói: ${selected.split('/').pop()}...`, 'success');
-        const info = await invoke<KualPackageInfo>('inspect_kual_zip', { zipPath: selected });
+        const info = await inspectKualZip(selected);
         setKualPackageInfo(info);
         setIsKualModalOpen(true);
       }
@@ -569,11 +576,11 @@ export const App: React.FC = () => {
         throw new Error('Chưa chọn gói KUAL Extension');
       }
       notify(`Đang tải ${kualPackageInfo.name} sang Kindle qua SFTP...`, 'success');
-      const result = await invoke<KualInstallResult>('install_kual_extension', {
+      const result = await installKualExtension({
         ip: settings.kindle_ip,
         port: settings.kindle_port,
-        user: settings.kindle_user || 'root',
-        password: settings.kindle_password || '',
+        user: settings.kindle_user,
+        password: settings.kindle_password,
         zipPath: kualPackageInfo.zip_path,
         preserveDb,
       });
@@ -596,18 +603,14 @@ export const App: React.FC = () => {
       });
       if (filePath) {
         if (filePath.endsWith('.epub')) {
-          await invoke('export_markdown_to_epub', {
+          await exportMarkdownToEpub({
             title: currentDoc.filename.replace(/\.[^/.]+$/, ''),
             author: currentDoc.author || 'Ka',
             markdownContent: content,
-            // Tauri map snake_case (Rust) <-> camelCase (JS): tham số Rust là
-            // `save_path` nên khoá phải là `savePath`. Trước đây gửi
-            // `outputFile` => Rust nhận None => EPUB ghi vào thư viện thay vì
-            // đường dẫn người dùng chọn, mà vẫn báo thành công.
             savePath: filePath,
           });
         } else {
-          await invoke('save_markdown_file', { path: filePath, content });
+          await saveMarkdownFile(filePath, content);
         }
         notify(`Đã xuất file thành công ra: ${filePath}`, 'success');
       }

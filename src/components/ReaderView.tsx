@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { getBookChapter } from '../shared/ipc';
 import {
   ArrowLeft,
   BookOpen,
@@ -15,7 +15,7 @@ import {
   Check,
   Palette,
 } from 'lucide-react';
-import { ReaderSession, ReaderChapter, AppSettings } from '../types';
+import { ReaderSession, AppSettings } from '../types';
 
 interface ReaderViewProps {
   session: ReaderSession;
@@ -122,10 +122,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       if (idx < 0 || idx >= session.total_chapters) return;
       setLoadingChapter(true);
       try {
-        const res = await invoke<ReaderChapter>('get_book_chapter', {
-          path: session.path,
-          chapterIndex: idx,
-        });
+        const res = await getBookChapter(session.path, idx);
         setCurrentChapterIndex(res.chapter_index);
         setChapterHtml(res.html);
         if (scrollRef.current) {
