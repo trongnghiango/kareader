@@ -7,7 +7,7 @@
 
 | # | Tiêu chí | Lệnh kiểm | Hiện tại |
 |---|---|---|---|
-| 1 | Không file nguồn nào > 400 dòng | `find src src-tauri/src -name '*.rs' -o -name '*.ts*' \| xargs wc -l \| sort -rn \| head` | ❌ 4 file vượt (1509, 750, 673, 626) |
+| 1 | Không file nguồn nào > 400 dòng | `find src src-tauri/src -name '*.rs' -o -name '*.ts*' \| xargs wc -l \| sort -rn \| head` | ⚠️ frontend xong (max 349); **`lib.rs` còn 1.173** |
 | 2 | 4 luật L1–L4 xanh | `pnpm check:layers` | ✅ chạy trong `pnpm build` (sau B1+D1) |
 | 3 | 0 warning | `cargo clippy --lib`, `tsc -b` | ✅ 0 clippy / 0 tsc (đạt sau A2) |
 | 4 | `cargo test` ≥ 30 + smoke 5 bước xanh | `cargo test --lib` | ⚠️ 28 test, startup smoke ✅ |
@@ -25,7 +25,7 @@
 | `features/library/` | 241 | scan, import, meta, cover — xong |
 | `features/sync/` | 121 | service | 
 | `shared/` | 290 | cache, pdf, sftp |
-| Frontend `src/**` | **3.640** | 0 test, IPC đã có lớp (`shared/ipc.ts`) |
+| Frontend `src/**` | **4.261** | tất cả file < 400, IPC có lớp, 6 feature hook |
 | — `App.tsx` | 755 | 0 `invoke`, 22 `useState` |
 | — `ReaderView.tsx` | 673 | 12 `useState`, 6 `useEffect` localStorage |
 | — `CornerHUD.tsx` | 626 | 4 popover |
