@@ -3,15 +3,9 @@ import { isTauri } from '@tauri-apps/api/core';
 import {
   exportMarkdownToEpub,
   importFileToLibrary,
-  inspectKualZip,
-  installKualExtension,
   openBookReader,
   readTextFile,
   saveMarkdownFile,
-  scanLibrary,
-  sendBookToKindle,
-  sendMarkdownToKindle,
-  testKindleConnection,
 } from './shared/ipc';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -22,13 +16,14 @@ import { ReaderView } from './features/reader/ReaderView';
 import { SettingsModal } from './features/settings/SettingsModal';
 import { useSettings } from './features/settings/useSettings';
 import { useOmarchyTheme } from './features/settings/useOmarchyTheme';
-import { KualInstallModal } from './components/KualInstallModal';
+import { useKindle } from './features/sync/useKindle';
+import { KualInstallModal } from './features/kual/KualInstallModal';
+import { useKual } from './features/kual/useKual';
+import { useLibrary } from './features/library/useLibrary';
 import {
   AppSettings,
   BookMetadata,
   EditorDocument,
-  KualInstallResult,
-  KualPackageInfo,
   ReaderSession,
 } from './types';
 import { CheckCircle2, AlertCircle, X, Upload } from 'lucide-react';
@@ -44,16 +39,9 @@ export const App: React.FC = () => {
   const { settings, fonts, persist, selectFont } = useSettings();
   useOmarchyTheme();
 
-  const [books, setBooks] = useState<BookMetadata[]>([]);
-  const [loadingBooks, setLoadingBooks] = useState(false);
-  const [syncingAll, setSyncingAll] = useState(false);
-  const [kindleConnected, setKindleConnected] = useState<boolean | null>(null);
-  const [checkingConnection, setCheckingConnection] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [savingDoc, setSavingDoc] = useState(false);
   const [saveStatus, setSaveStatus] = useState<string>('Tài liệu mới');
-  const [kualPackageInfo, setKualPackageInfo] = useState<KualPackageInfo | null>(null);
-  const [isKualModalOpen, setIsKualModalOpen] = useState(false);
 
   // Font size state
   const [fontSize, setFontSize] = useState<number>(() => {
@@ -105,36 +93,11 @@ export const App: React.FC = () => {
     }, 4500);
   }, []);
 
-  // Check KOReader SSH Connection
-  const checkConnection = useCallback(async () => {
-    setCheckingConnection(true);
-    try {
-      await testKindleConnection({
-        ip: settings.kindle_ip,
-        port: settings.kindle_port,
-        user: settings.kindle_user,
-        password: settings.kindle_password,
-      });
-      setKindleConnected(true);
-    } catch {
-      setKindleConnected(false);
-    } finally {
-      setCheckingConnection(false);
-    }
-  }, [settings.kindle_ip, settings.kindle_port, settings.kindle_user, settings.kindle_password]);
-
-  // Load Library
-  const refreshLibrary = useCallback(async () => {
-    setLoadingBooks(true);
-    try {
-      const list = await scanLibrary();
-      setBooks(list);
-    } catch (e: any) {
-      notify(`Lỗi quét thư viện: ${String(e)}`, 'error');
-    } finally {
-      setLoadingBooks(false);
-    }
-  }, [notify]);
+  // Feature hooks cần `notify`, nên khởi tạo sau nó.
+  const library = useLibrary({ notify });
+  const { books } = library;
+  const kindle = useKindle({ settings, books, notify });
+  const kual = useKual({ settings, notify });
 
   // Global shortcuts + lần nạp đầu của thư viện
   useEffect(() => {
@@ -150,8 +113,8 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', handleGlobalKeyDown);
 
-    refreshLibrary();
-  }, [refreshLibrary]);
+    library.refreshLibrary();
+  }, [library.refreshLibrary]);
 
   // Drag and drop file listener
   useEffect(() => {
@@ -173,9 +136,7 @@ export const App: React.FC = () => {
               if (paths.length === 1 && paths[0].toLowerCase().endsWith('.zip')) {
                 try {
                   notify(`Đang phân tích gói KUAL: ${paths[0].split('/').pop()}...`, 'success');
-                  const info = await inspectKualZip(paths[0]);
-                  setKualPackageInfo(info);
-                  setIsKualModalOpen(true);
+                  await kual.openFromPath(paths[0]);
                   return;
                 } catch {
                   // Not a KUAL package, fallback to regular library import
@@ -193,7 +154,7 @@ export const App: React.FC = () => {
                 }
               }
               notify(`Đã nạp thành công các tệp vào thư viện!`, 'success');
-              refreshLibrary();
+              library.refreshLibrary();
 
               // Open markdown directly if dropped
               if (
@@ -231,21 +192,14 @@ export const App: React.FC = () => {
     return () => {
       if (unlisten) unlisten();
     };
-  }, [notify, refreshLibrary]);
-
-  // Check connection when settings change
-  useEffect(() => {
-    if (settings.kindle_ip) {
-      checkConnection();
-    }
-  }, [settings.kindle_ip, settings.kindle_port, settings.kindle_user, settings.kindle_password, checkConnection]);
+  }, [notify, library.refreshLibrary]);
 
   // Save Settings
   const handleSaveSettings = async (newSettings: AppSettings) => {
     await persist(newSettings);
     notify('Đã lưu cấu hình KOReader & Thư viện', 'success');
-    refreshLibrary();
-    checkConnection();
+    library.refreshLibrary();
+    kindle.check();
   };
 
   // Font Selection
@@ -258,11 +212,6 @@ export const App: React.FC = () => {
   const handleChangeFontSize = (size: number) => {
     setFontSize(size);
     localStorage.setItem('kareader_font_size', String(size));
-  };
-
-  // Test Connection
-  const handleTestConnection = async (ip: string, port: number, user: string, password: string) => {
-    return await testKindleConnection({ ip, port, user, password });
   };
 
   // Save Document DIRECTLY to File
@@ -295,7 +244,7 @@ export const App: React.FC = () => {
       // Chỉ quét lại thư viện khi file vừa được tạo (cần xuất hiện trong danh
       // sách). Sửa file đã có thì bỏ: mỗi lần quét là 1 vòng IPC trả toàn bộ
       // metadata + cover của cả thư viện.
-      if (wasUnsaved) refreshLibrary();
+      if (wasUnsaved) library.refreshLibrary();
       return targetPath;
     } catch (e: any) {
       notify(`Lỗi lưu file: ${String(e)}`, 'error');
@@ -303,7 +252,7 @@ export const App: React.FC = () => {
     } finally {
       setSavingDoc(false);
     }
-  }, [currentDoc.path, currentDoc.filename, currentDoc.content, settings.local_library_dir, notify, refreshLibrary]);
+  }, [currentDoc.path, currentDoc.filename, currentDoc.content, settings.local_library_dir, notify, library.refreshLibrary]);
 
   // Rename Document
   const handleRenameDoc = (filename: string, author: string) => {
@@ -399,87 +348,22 @@ export const App: React.FC = () => {
     notify(`Đã nạp "${filename}" vào trình soạn thảo`, 'success');
   };
 
-  // Sync Markdown / EPUB to Kindle KOReader
+  // Gửi tài liệu đang soạn: hook chỉ lo "nói chuyện Kindle", App quyết định gửi gì.
   const handleSyncMarkdownToKindle = async (asEpub: boolean) => {
     const contentToSend = editorRef.current ? editorRef.current.getCurrentText() : currentDoc.content;
     const modeStr = asEpub ? 'EPUB' : 'Markdown (.md)';
 
     notify(`Đang đồng bộ dạng ${modeStr} sang KOReader qua Wi-Fi...`, 'success');
-    const res = await sendMarkdownToKindle({
-      ip: settings.kindle_ip,
-      port: settings.kindle_port,
-      user: settings.kindle_user,
-      password: settings.kindle_password,
-      remoteDir: settings.remote_books_dir,
+    await kindle.sendMarkdown({
       title: currentDoc.filename,
       author: currentDoc.author || 'Ka',
       content: contentToSend,
       asEpub,
     });
 
-    if (!res.success) {
-      notify(`Lỗi đồng bộ: ${res.message}`, 'error');
-      throw new Error(res.message);
-    }
-
     notify(`Đã đồng bộ thành công "${currentDoc.filename}" sang KOReader!`, 'success');
-    setKindleConnected(true);
     setSaveStatus(`Đã gửi KOReader (${modeStr})`);
-    refreshLibrary();
-  };
-
-  // Sync single book file from library to Kindle
-  const handleSyncBookToKindle = async (localPath: string) => {
-    const res = await sendBookToKindle({
-      ip: settings.kindle_ip,
-      port: settings.kindle_port,
-      user: settings.kindle_user,
-      password: settings.kindle_password,
-      remoteDir: settings.remote_books_dir,
-      localPath,
-    });
-    if (!res.success) {
-      throw new Error(res.message);
-    }
-    setKindleConnected(true);
-  };
-
-  // Sync All / Quick Sync between PC and Kindle
-  const handleSyncAll = async () => {
-    if (books.length === 0) {
-      notify('Thư viện máy tính chưa có tài liệu nào để đồng bộ', 'error');
-      return;
-    }
-    setSyncingAll(true);
-    try {
-      notify('Đang đồng bộ tài liệu giữa Máy tính và Máy đọc sách...', 'success');
-      for (const book of books.slice(0, 3)) {
-        await handleSyncBookToKindle(book.path);
-      }
-      notify(`Đã đồng bộ thành công các tài liệu sang KOReader!`, 'success');
-    } catch (e: any) {
-      notify(`Lỗi đồng bộ: ${String(e)}`, 'error');
-    } finally {
-      setSyncingAll(false);
-    }
-  };
-
-  // Import File via Dialog
-  const handleImportFile = async () => {
-    try {
-      const selected = await open({
-        multiple: false,
-        filters: [{ name: 'Ebooks & Docs', extensions: ['epub', 'pdf', 'md', 'txt', 'mobi', 'cbz'] }],
-      });
-      if (selected && typeof selected === 'string') {
-        notify('Đang sao chép file vào thư viện...', 'success');
-        const imported = await importFileToLibrary(selected);
-        notify(`Đã nạp thành công: ${imported}`, 'success');
-        refreshLibrary();
-      }
-    } catch (e: any) {
-      notify(`Lỗi nhập file: ${String(e)}`, 'error');
-    }
+    library.refreshLibrary();
   };
 
   // Open Book in Reader
@@ -493,50 +377,6 @@ export const App: React.FC = () => {
       notify(`Không thể mở sách: ${String(e)}`, 'error');
     }
   };
-
-  // Open KUAL Extension Dialog & Wireless Installation
-  const handleOpenKualExtensionDialog = useCallback(async () => {
-    try {
-      const selected = await open({
-        multiple: false,
-        directory: false,
-        filters: [
-          {
-            name: 'KUAL Extension ZIP',
-            extensions: ['zip'],
-          },
-        ],
-      });
-      if (selected && typeof selected === 'string') {
-        notify(`Đang phân tích gói: ${selected.split('/').pop()}...`, 'success');
-        const info = await inspectKualZip(selected);
-        setKualPackageInfo(info);
-        setIsKualModalOpen(true);
-      }
-    } catch (err: any) {
-      notify(`Lỗi đọc gói KUAL: ${String(err)}`, 'error');
-    }
-  }, [notify]);
-
-  const handleInstallKual = useCallback(
-    async (preserveDb: boolean): Promise<KualInstallResult> => {
-      if (!kualPackageInfo) {
-        throw new Error('Chưa chọn gói KUAL Extension');
-      }
-      notify(`Đang tải ${kualPackageInfo.name} sang Kindle qua SFTP...`, 'success');
-      const result = await installKualExtension({
-        ip: settings.kindle_ip,
-        port: settings.kindle_port,
-        user: settings.kindle_user,
-        password: settings.kindle_password,
-        zipPath: kualPackageInfo.zip_path,
-        preserveDb,
-      });
-      notify(`Đã cài đặt thành công ${kualPackageInfo.name} vào Kindle!`, 'success');
-      return result;
-    },
-    [kualPackageInfo, settings, notify]
-  );
 
   // Export Dialog
   const handleExportCurrent = async () => {
@@ -577,21 +417,21 @@ export const App: React.FC = () => {
         doc={currentDoc}
         onNewDoc={handleNewDoc}
         onOpenFile={handleOpenFileFromDisk}
-        onImportFile={handleImportFile}
+        onImportFile={library.importDialog}
         onSaveDoc={handleSaveCurrentDoc}
         saving={savingDoc}
         saveStatus={saveStatus}
         onRenameDoc={handleRenameDoc}
         settings={settings}
         onOpenSettings={() => setIsSettingsOpen(true)}
-        kindleConnected={kindleConnected}
-        checkingConnection={checkingConnection}
-        onCheckConnection={checkConnection}
+        kindleConnected={kindle.kindleConnected}
+        checkingConnection={kindle.checkingConnection}
+        onCheckConnection={kindle.check}
         onSyncCurrentToKindle={handleSyncMarkdownToKindle}
-        onSyncAll={handleSyncAll}
-        syncing={syncingAll}
+        onSyncAll={kindle.syncAll}
+        syncing={kindle.syncingAll}
         onExportFile={handleExportCurrent}
-        onInstallKualExtension={handleOpenKualExtensionDialog}
+        onInstallKualExtension={kual.openDialog}
         readingBookTitle={readingSession?.title}
         fonts={fonts}
         currentFont={settings.editor_font || 'JetBrainsMono Nerd Font'}
@@ -611,7 +451,7 @@ export const App: React.FC = () => {
             onClose={() => setCurrentTab('local')}
             onOpenEditor={() => setCurrentTab('editor')}
             onEditBook={handleEditFromReader}
-            onSyncToKindle={handleSyncBookToKindle}
+            onSyncToKindle={kindle.sendBook}
             onNotify={notify}
           />
         ) : currentTab === 'editor' ? (
@@ -634,12 +474,12 @@ export const App: React.FC = () => {
           <LibraryView
               books={books}
               settings={settings}
-              loading={loadingBooks}
+              loading={library.loadingBooks}
               mode={currentTab === 'kindle' ? 'kindle' : 'local'}
-              onRefresh={refreshLibrary}
+              onRefresh={library.refreshLibrary}
               onOpenBook={handleOpenBook}
               onEditBook={handleEditBook}
-              onSyncBookToKindle={handleSyncBookToKindle}
+              onSyncBookToKindle={kindle.sendBook}
               onNotify={notify}
           />
         )}
@@ -651,18 +491,18 @@ export const App: React.FC = () => {
         onClose={() => setIsSettingsOpen(false)}
         settings={settings}
         onSave={handleSaveSettings}
-        onTestConnection={handleTestConnection}
+        onTestConnection={kindle.testConnection}
       />
 
       {/* KUAL Extension Installer Modal */}
       <KualInstallModal
-        isOpen={isKualModalOpen}
-        onClose={() => setIsKualModalOpen(false)}
-        packageInfo={kualPackageInfo}
+        isOpen={kual.isOpen}
+        onClose={kual.close}
+        packageInfo={kual.packageInfo}
         settings={settings}
-        kindleConnected={kindleConnected}
-        onCheckConnection={checkConnection}
-        onInstall={handleInstallKual}
+        kindleConnected={kindle.kindleConnected}
+        onCheckConnection={kindle.check}
+        onInstall={kual.install}
       />
 
       {/* Drag and Drop Overlay */}

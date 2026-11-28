@@ -13,7 +13,7 @@ import {
   ShieldCheck,
   FileCode,
 } from 'lucide-react';
-import { AppSettings, KualPackageInfo, KualInstallResult } from '../types';
+import { AppSettings, KualPackageInfo, KualInstallResult } from '../../types';
 
 export interface KualInstallModalProps {
   isOpen: boolean;
