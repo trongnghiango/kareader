@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { X, Wifi, Check, AlertCircle, Save } from 'lucide-react';
-import { AppSettings } from '../types';
+import { AppSettings } from '../../types';
 
 interface SettingsModalProps {
   isOpen: boolean;

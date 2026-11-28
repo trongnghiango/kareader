@@ -2,16 +2,12 @@ import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from 
 import { isTauri } from '@tauri-apps/api/core';
 import {
   exportMarkdownToEpub,
-  getSystemFonts,
   importFileToLibrary,
   inspectKualZip,
   installKualExtension,
-  loadOmarchyTheme,
-  loadSettings,
   openBookReader,
   readTextFile,
   saveMarkdownFile,
-  saveSettings,
   scanLibrary,
   sendBookToKindle,
   sendMarkdownToKindle,
@@ -23,7 +19,9 @@ import { CornerHUD } from './features/hud/CornerHUD';
 import type { EditorViewRef } from './components/EditorView';
 import { LibraryView } from './components/LibraryView';
 import { ReaderView } from './features/reader/ReaderView';
-import { SettingsModal } from './components/SettingsModal';
+import { SettingsModal } from './features/settings/SettingsModal';
+import { useSettings } from './features/settings/useSettings';
+import { useOmarchyTheme } from './features/settings/useOmarchyTheme';
 import { KualInstallModal } from './components/KualInstallModal';
 import {
   AppSettings,
@@ -41,21 +39,12 @@ const EditorView = lazy(() =>
   import('./components/EditorView').then((m) => ({ default: m.EditorView }))
 );
 
-const DEFAULT_SETTINGS: AppSettings = {
-  kindle_ip: '192.168.1.15',
-  kindle_port: 2222,
-  kindle_user: 'root',
-  kindle_password: '',
-  remote_books_dir: '/mnt/us/documents/Books',
-  local_library_dir: '/home/ka/.local/share/kareader/books',
-  editor_font: 'JetBrainsMono Nerd Font',
-};
-
 export const App: React.FC = () => {
   const [currentTab, setCurrentTab] = useState<'editor' | 'local' | 'kindle' | 'reader'>('editor');
-  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const { settings, fonts, persist, selectFont } = useSettings();
+  useOmarchyTheme();
+
   const [books, setBooks] = useState<BookMetadata[]>([]);
-  const [fonts, setFonts] = useState<string[]>([]);
   const [loadingBooks, setLoadingBooks] = useState(false);
   const [syncingAll, setSyncingAll] = useState(false);
   const [kindleConnected, setKindleConnected] = useState<boolean | null>(null);
@@ -116,22 +105,6 @@ export const App: React.FC = () => {
     }, 4500);
   }, []);
 
-  // Apply Omarchy Theme
-  const applyTheme = useCallback(async () => {
-    try {
-      const theme = await loadOmarchyTheme();
-      const root = document.documentElement;
-      root.style.setProperty('--bg', theme.background);
-      root.style.setProperty('--bg-dark', theme.dark_background);
-      root.style.setProperty('--bg-lighter', theme.lighter_background);
-      root.style.setProperty('--fg', theme.foreground);
-      root.style.setProperty('--accent', theme.accent);
-      root.style.setProperty('--muted', theme.muted);
-    } catch {
-      // Fallback to default
-    }
-  }, []);
-
   // Check KOReader SSH Connection
   const checkConnection = useCallback(async () => {
     setCheckingConnection(true);
@@ -163,15 +136,8 @@ export const App: React.FC = () => {
     }
   }, [notify]);
 
-  // Initial Load
+  // Global shortcuts + lần nạp đầu của thư viện
   useEffect(() => {
-    applyTheme();
-
-    // Load system fonts
-    getSystemFonts()
-      .then((f) => setFonts(f))
-      .catch(() => {});
-
     // Global shortcuts: F2 or Ctrl+L toggles between Editor and Local Library
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
       if (
@@ -184,23 +150,8 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', handleGlobalKeyDown);
 
-    // Load settings with strict font sanitization
-    loadSettings()
-      .then((loaded) => {
-        const cleanFont =
-          loaded.editor_font && loaded.editor_font.toLowerCase() !== 'omarchy'
-            ? loaded.editor_font
-            : 'JetBrainsMono Nerd Font';
-        setSettings({
-          ...loaded,
-          kindle_user: loaded.kindle_user || 'root',
-          editor_font: cleanFont,
-        });
-      })
-      .catch(() => {});
-
     refreshLibrary();
-  }, [applyTheme, refreshLibrary]);
+  }, [refreshLibrary]);
 
   // Drag and drop file listener
   useEffect(() => {
@@ -291,8 +242,7 @@ export const App: React.FC = () => {
 
   // Save Settings
   const handleSaveSettings = async (newSettings: AppSettings) => {
-    await saveSettings(newSettings);
-    setSettings(newSettings);
+    await persist(newSettings);
     notify('Đã lưu cấu hình KOReader & Thư viện', 'success');
     refreshLibrary();
     checkConnection();
@@ -300,9 +250,7 @@ export const App: React.FC = () => {
 
   // Font Selection
   const handleSelectFont = async (font: string) => {
-    const updated = { ...settings, editor_font: font };
-    setSettings(updated);
-    await saveSettings(updated);
+    await selectFont(font);
     notify(`Đã chọn font: ${font}`, 'success');
   };
 
