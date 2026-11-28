@@ -1,9 +1,9 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { CornerHUD } from './components/CornerHUD';
-import { EditorView, EditorViewRef } from './components/EditorView';
+import type { EditorViewRef } from './components/EditorView';
 import { LibraryView } from './components/LibraryView';
 import { ReaderView } from './components/ReaderView';
 import { SettingsModal } from './components/SettingsModal';
@@ -19,6 +19,12 @@ import {
   TransferResult,
 } from './types';
 import { CheckCircle2, AlertCircle, X, Upload } from 'lucide-react';
+
+// CodeMirror 6 + markdown parser ~ nửa bundle. Chỉ tải khi thật sự mở editor
+// (tab mặc định), nhờ vậy mở thẳng Thư viện/Reader không phải trả giá đó.
+const EditorView = lazy(() =>
+  import('./components/EditorView').then((m) => ({ default: m.EditorView }))
+);
 
 const DEFAULT_SETTINGS: AppSettings = {
   kindle_ip: '192.168.1.15',
@@ -306,6 +312,7 @@ export const App: React.FC = () => {
     setSavingDoc(true);
     const contentToSave = editorRef.current ? editorRef.current.getCurrentText() : currentDoc.content;
 
+    const wasUnsaved = !currentDoc.path;
     let targetPath = currentDoc.path;
     if (!targetPath) {
       const cleanName = currentDoc.filename.endsWith('.md')
@@ -330,7 +337,10 @@ export const App: React.FC = () => {
       const timeStr = new Date().toLocaleTimeString();
       setSaveStatus(`✓ Đã lưu lúc ${timeStr}`);
       notify(`Đã lưu trực tiếp: ${currentDoc.filename}`, 'success');
-      refreshLibrary();
+      // Chỉ quét lại thư viện khi file vừa được tạo (cần xuất hiện trong danh
+      // sách). Sửa file đã có thì bỏ: mỗi lần quét là 1 vòng IPC trả toàn bộ
+      // metadata + cover của cả thư viện.
+      if (wasUnsaved) refreshLibrary();
       return targetPath;
     } catch (e: any) {
       notify(`Lỗi lưu file: ${String(e)}`, 'error');
@@ -590,7 +600,11 @@ export const App: React.FC = () => {
             title: currentDoc.filename.replace(/\.[^/.]+$/, ''),
             author: currentDoc.author || 'Ka',
             markdownContent: content,
-            outputFile: filePath,
+            // Tauri map snake_case (Rust) <-> camelCase (JS): tham số Rust là
+            // `save_path` nên khoá phải là `savePath`. Trước đây gửi
+            // `outputFile` => Rust nhận None => EPUB ghi vào thư viện thay vì
+            // đường dẫn người dùng chọn, mà vẫn báo thành công.
+            savePath: filePath,
           });
         } else {
           await invoke('save_markdown_file', { path: filePath, content });
@@ -650,17 +664,21 @@ export const App: React.FC = () => {
             onNotify={notify}
           />
         ) : currentTab === 'editor' ? (
-          <EditorView
-            key={currentDoc.path || currentDoc.filename}
-            doc={currentDoc}
-            currentFont={settings.editor_font || 'JetBrainsMono Nerd Font'}
-            fontSize={fontSize}
-            onDocChangeDirty={handleDocChangeDirty}
-            onStatsChange={setDocStats}
-            onSaveShortcut={handleSaveCurrentDoc}
-            onOpenLibrary={() => setCurrentTab('local')}
-            editorRef={editorRef}
-          />
+          <Suspense
+            fallback={<div className="w-full h-full bg-[#111c18]" aria-busy="true" />}
+          >
+            <EditorView
+              key={currentDoc.path || currentDoc.filename}
+              doc={currentDoc}
+              currentFont={settings.editor_font || 'JetBrainsMono Nerd Font'}
+              fontSize={fontSize}
+              onDocChangeDirty={handleDocChangeDirty}
+              onStatsChange={setDocStats}
+              onSaveShortcut={handleSaveCurrentDoc}
+              onOpenLibrary={() => setCurrentTab('local')}
+              editorRef={editorRef}
+            />
+          </Suspense>
         ) : (
           <LibraryView
               books={books}
