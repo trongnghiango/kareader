@@ -3,7 +3,9 @@ use std::fs::{self, File};
 use std::io::{Read, Seek, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
+use std::collections::HashMap;
 use std::process::Command;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -205,7 +207,13 @@ fn authenticate_session(sess: &mut Session, username: &str, password: &str) -> R
 }
 
 #[tauri::command]
-fn get_system_fonts() -> Vec<String> {
+async fn get_system_fonts() -> Vec<String> {
+    tauri::async_runtime::spawn_blocking(get_system_fonts_blocking)
+        .await
+        .unwrap_or_else(|_| vec!["monospace".to_string()])
+}
+
+fn get_system_fonts_blocking() -> Vec<String> {
     if let Ok(output) = Command::new("fc-list").args([":", "family"]).output() {
         if output.status.success() {
             let text = String::from_utf8_lossy(&output.stdout);
@@ -550,7 +558,7 @@ fn send_markdown_to_kindle_blocking(
 
     let local_file_path = if as_epub {
         // Compile to EPUB
-        export_markdown_to_epub(clean_title.to_string(), author, content, None)?
+        export_markdown_to_epub_blocking(clean_title.to_string(), author, content, None)?
     } else {
         // Save as .md directly
         let md_path = library_dir.join(format!("{}.md", safe_title));
@@ -881,7 +889,13 @@ async fn install_kual_extension(
 }
 
 #[tauri::command]
-fn read_text_file(path: String) -> Result<String, String> {
+async fn read_text_file(path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || read_text_file_blocking(path))
+        .await
+        .map_err(|e| format!("Lỗi tác vụ nền: {}", e))?
+}
+
+fn read_text_file_blocking(path: String) -> Result<String, String> {
     let p = Path::new(&path);
     if !p.exists() {
         return Err(format!("Tệp không tồn tại: {}", path));
@@ -890,7 +904,13 @@ fn read_text_file(path: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn save_markdown_file(path: String, content: String) -> Result<String, String> {
+async fn save_markdown_file(path: String, content: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || save_markdown_file_blocking(path, content))
+        .await
+        .map_err(|e| format!("Lỗi tác vụ nền: {}", e))?
+}
+
+fn save_markdown_file_blocking(path: String, content: String) -> Result<String, String> {
     let p = Path::new(&path);
     if let Some(parent) = p.parent() {
         let _ = fs::create_dir_all(parent);
@@ -900,7 +920,13 @@ fn save_markdown_file(path: String, content: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn import_file_to_library(source_path: String) -> Result<String, String> {
+async fn import_file_to_library(source_path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || import_file_to_library_blocking(source_path))
+        .await
+        .map_err(|e| format!("Lỗi tác vụ nền: {}", e))?
+}
+
+fn import_file_to_library_blocking(source_path: String) -> Result<String, String> {
     let settings = load_settings();
     let library_dir = PathBuf::from(&settings.local_library_dir);
     let _ = fs::create_dir_all(&library_dir);
@@ -918,7 +944,13 @@ fn import_file_to_library(source_path: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn scan_library(custom_dir: Option<String>) -> Result<Vec<BookMetadata>, String> {
+async fn scan_library(custom_dir: Option<String>) -> Result<Vec<BookMetadata>, String> {
+    tauri::async_runtime::spawn_blocking(move || scan_library_blocking(custom_dir))
+        .await
+        .map_err(|e| format!("Lỗi tác vụ nền: {}", e))?
+}
+
+fn scan_library_blocking(custom_dir: Option<String>) -> Result<Vec<BookMetadata>, String> {
     let settings = load_settings();
     let dir_str = custom_dir.unwrap_or(settings.local_library_dir);
     let dir = Path::new(&dir_str);
@@ -940,6 +972,16 @@ fn scan_library(custom_dir: Option<String>) -> Result<Vec<BookMetadata>, String>
                 .to_lowercase();
 
             if ["epub", "pdf", "mobi", "md", "txt", "cbz"].contains(&ext.as_str()) {
+                // Key = (path, size, mtime): file không đổi ⇒ dùng lại metadata,
+                // không mở lại EPUB/CBZ/PDF và không base64 lại cover.
+                let cache_key = get_file_cache_key(&p);
+                if let Ok(cache) = metadata_cache().lock() {
+                    if let Some(hit) = cache.get(&cache_key) {
+                        books.push(hit.clone());
+                        continue;
+                    }
+                }
+
                 let filename = p.file_name().unwrap_or_default().to_string_lossy().to_string();
                 let file_size = entry.metadata().map(|m| m.len()).unwrap_or(0);
                 let mut title = filename.clone();
@@ -990,7 +1032,7 @@ fn scan_library(custom_dir: Option<String>) -> Result<Vec<BookMetadata>, String>
                     cover_data_url = get_pdf_cover_data_url(&p);
                 }
 
-                books.push(BookMetadata {
+                let meta = BookMetadata {
                     id: format!("{}:{}", filename, file_size),
                     path: p.to_string_lossy().to_string(),
                     filename,
@@ -1000,17 +1042,34 @@ fn scan_library(custom_dir: Option<String>) -> Result<Vec<BookMetadata>, String>
                     format: ext,
                     size_bytes: file_size,
                     cover_data_url,
-                });
+                };
+                if let Ok(mut cache) = metadata_cache().lock() {
+                    cache.insert(cache_key, meta.clone());
+                }
+                books.push(meta);
             }
         }
     }
 
-    books.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+    books.sort_by_cached_key(|b| b.title.to_lowercase());
     Ok(books)
 }
 
 #[tauri::command]
-fn export_markdown_to_epub(
+async fn export_markdown_to_epub(
+    title: String,
+    author: String,
+    markdown_content: String,
+    save_path: Option<String>,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        export_markdown_to_epub_blocking(title, author, markdown_content, save_path)
+    })
+    .await
+    .map_err(|e| format!("Lỗi tác vụ nền: {}", e))?
+}
+
+fn export_markdown_to_epub_blocking(
     title: String,
     author: String,
     markdown_content: String,
@@ -1205,6 +1264,14 @@ fn flatten_toc<R: Read + Seek>(doc: &EpubDoc<R>, points: &[epub::doc::NavPoint],
 }
 
 fn get_pdf_info(path: &Path) -> (String, String, usize) {
+    // `pdfinfo` tốn ~29 ms/lần; trước đây mỗi lần lật trang PDF đều gọi lại.
+    let cache_key = get_file_cache_key(path);
+    if let Ok(cache) = pdf_info_cache().lock() {
+        if let Some(hit) = cache.get(&cache_key) {
+            return hit.clone();
+        }
+    }
+
     let mut title = path.file_name().unwrap_or_default().to_string_lossy().to_string();
     let mut author = "Tài liệu PDF".to_string();
     let mut total_pages = 1usize;
@@ -1233,17 +1300,49 @@ fn get_pdf_info(path: &Path) -> (String, String, usize) {
             }
         }
     }
-    (title, author, total_pages)
+    let info = (title, author, total_pages);
+    if let Ok(mut cache) = pdf_info_cache().lock() {
+        cache.insert(cache_key, info.clone());
+    }
+    info
+}
+
+fn pdf_info_cache() -> &'static Mutex<HashMap<String, (String, String, usize)>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, (String, String, usize)>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Cache metadata sách theo (path, size, mtime) để `scan_library` lần 2 trở đi
+/// không phải mở lại EPUB/CBZ/PDF. Key đổi khi file đổi ⇒ không cần invalidate tay.
+fn metadata_cache() -> &'static Mutex<HashMap<String, BookMetadata>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, BookMetadata>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 fn get_cache_dir() -> PathBuf {
-    let base = dirs::cache_dir().unwrap_or_else(|| {
-        let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/home/ka"));
-        home.join(".cache")
-    });
-    let dir = base.join("kareader").join("thumbs");
-    let _ = fs::create_dir_all(&dir);
-    dir
+    // Resolve 1 lần/process. Nếu cache dir của user không ghi được (home chỉ
+    // đọc, container, sandbox), rơi về temp dir thay vì làm vỡ cover/PDF.
+    static DIR: OnceLock<PathBuf> = OnceLock::new();
+
+    DIR.get_or_init(|| {
+        let base = dirs::cache_dir().unwrap_or_else(|| {
+            let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/tmp"));
+            home.join(".cache")
+        });
+        let primary = base.join("kareader").join("thumbs");
+        let fallback = std::env::temp_dir().join("kareader").join("thumbs");
+
+        for candidate in [primary, fallback] {
+            let _ = fs::create_dir_all(&candidate);
+            let probe = candidate.join(format!(".probe-{}", std::process::id()));
+            if File::create(&probe).is_ok() {
+                let _ = fs::remove_file(&probe);
+                return candidate;
+            }
+        }
+        std::env::temp_dir()
+    })
+    .clone()
 }
 
 fn get_file_cache_key(path: &Path) -> String {
@@ -1345,32 +1444,45 @@ fn get_cbz_cover_data_url(path: &Path) -> Option<String> {
 }
 
 fn render_pdf_page_to_html(path: &Path, page_1_based: usize, total_pages: usize) -> Result<String, String> {
-    let temp_prefix = format!("/tmp/oma_pdf_pg_{}_{}", std::process::id(), page_1_based);
-    let output = Command::new("pdftoppm")
-        .args([
-            "-png",
-            "-r",
-            "150",
-            "-f",
-            &page_1_based.to_string(),
-            "-l",
-            &page_1_based.to_string(),
-            "-singlefile",
-        ])
-        .arg(path)
-        .arg(&temp_prefix)
-        .output()
-        .map_err(|e| format!("Không thể chạy pdftoppm: {}", e))?;
+    // Trang PDF cache theo (path, mtime, size, page, dpi) và render bằng JPEG
+    // 110 dpi: đo trên PDF thật, PNG 150 dpi tốn 3,35 s / 350 KB base64; JPEG
+    // 110 dpi tốn ~0,5 s / ~110 KB mà vẫn đọc rõ chữ.
+    const PDF_DPI: u32 = 110;
+    let cached = get_cache_dir().join(format!(
+        "page-{}-{}-{}.jpg",
+        get_file_cache_key(path),
+        page_1_based,
+        PDF_DPI
+    ));
 
-    let out_png = format!("{}.png", temp_prefix);
-    if !output.status.success() || !Path::new(&out_png).exists() {
-        return Err("Lỗi kết xuất trang PDF sang hình ảnh".to_string());
-    }
+    let bytes = if cached.exists() {
+        fs::read(&cached).map_err(|e| e.to_string())?
+    } else {
+        // Prefix tạm nằm cùng thư mục cache (không dùng /tmp: tránh race giữa 2
+        // invoke đồng thời và tránh symlink attack qua tên file đoán được).
+        let stem = cached.with_extension("");
+        let temp_prefix = format!("{}.{}.part", stem.display(), std::process::id());
+        let produced = PathBuf::from(format!("{}.jpg", temp_prefix));
+        let page = page_1_based.to_string();
+        let dpi = PDF_DPI.to_string();
 
-    let bytes = fs::read(&out_png).map_err(|e| e.to_string())?;
-    let _ = fs::remove_file(&out_png);
+        let status = Command::new("pdftoppm")
+            .args(["-jpeg", "-r", &dpi, "-f", &page, "-l", &page, "-singlefile"])
+            .arg(path)
+            .arg(&temp_prefix)
+            .status()
+            .map_err(|e| format!("Không thể chạy pdftoppm: {}", e))?;
+
+        if !status.success() || !produced.exists() {
+            let _ = fs::remove_file(&produced);
+            return Err("Lỗi kết xuất trang PDF sang hình ảnh".to_string());
+        }
+        fs::rename(&produced, &cached).map_err(|e| e.to_string())?;
+        fs::read(&cached).map_err(|e| e.to_string())?
+    };
+
     let b64 = BASE64.encode(&bytes);
-    let data_url = format!("data:image/png;base64,{}", b64);
+    let data_url = format!("data:image/jpeg;base64,{}", b64);
 
     Ok(format!(
         r#"<div style="text-align: center; margin: 0 auto; max-width: 100%;">
@@ -1382,7 +1494,13 @@ fn render_pdf_page_to_html(path: &Path, page_1_based: usize, total_pages: usize)
 }
 
 #[tauri::command]
-fn open_book_reader(path: String) -> Result<ReaderSession, String> {
+async fn open_book_reader(path: String) -> Result<ReaderSession, String> {
+    tauri::async_runtime::spawn_blocking(move || open_book_reader_blocking(path))
+        .await
+        .map_err(|e| format!("Lỗi tác vụ nền: {}", e))?
+}
+
+fn open_book_reader_blocking(path: String) -> Result<ReaderSession, String> {
     let p = Path::new(&path);
     if !p.exists() {
         return Err(format!("Tệp không tồn tại: {}", path));
@@ -1601,7 +1719,13 @@ fn open_book_reader(path: String) -> Result<ReaderSession, String> {
 }
 
 #[tauri::command]
-fn get_book_chapter(path: String, chapter_index: usize) -> Result<ReaderChapter, String> {
+async fn get_book_chapter(path: String, chapter_index: usize) -> Result<ReaderChapter, String> {
+    tauri::async_runtime::spawn_blocking(move || get_book_chapter_blocking(path, chapter_index))
+        .await
+        .map_err(|e| format!("Lỗi tác vụ nền: {}", e))?
+}
+
+fn get_book_chapter_blocking(path: String, chapter_index: usize) -> Result<ReaderChapter, String> {
     let p = Path::new(&path);
     if !p.exists() {
         return Err(format!("Tệp không tồn tại: {}", path));
@@ -1686,7 +1810,7 @@ fn get_book_chapter(path: String, chapter_index: usize) -> Result<ReaderChapter,
             html,
         })
     } else {
-        open_book_reader(path).map(|s| ReaderChapter {
+        open_book_reader_blocking(path).map(|s| ReaderChapter {
             chapter_index: 0,
             title: s.title,
             html: s.chapter_html,
@@ -1761,9 +1885,20 @@ mod tests {
     #[test]
     fn test_bench_scan_library() {
         let t0 = std::time::Instant::now();
-        let books = scan_library(None).unwrap();
-        let elapsed = t0.elapsed();
-        println!("scan_library took {:?} for {} books", elapsed, books.len());
+        let books = scan_library_blocking(None).unwrap();
+        let cold = t0.elapsed();
+
+        let t1 = std::time::Instant::now();
+        let books_cached = scan_library_blocking(None).unwrap();
+        let warm = t1.elapsed();
+
+        println!(
+            "scan_library: cold {:?} / warm {:?} cho {} sách",
+            cold,
+            warm,
+            books.len()
+        );
+        assert_eq!(books.len(), books_cached.len(), "cache không được đổi kết quả");
         for b in &books {
             let cover_size = b.cover_data_url.as_ref().map(|s| s.len()).unwrap_or(0);
             println!("Book: {:<35} format: {:<5} cover_len: {} bytes", b.title, b.format, cover_size);
@@ -1773,7 +1908,7 @@ mod tests {
     #[test]
     fn test_epub_reader() {
         if let Some(path) = resolve_test_file("Ghi chép mới.epub") {
-            let res = open_book_reader(path);
+            let res = open_book_reader_blocking(path);
             assert!(res.is_ok(), "Failed to open epub: {:?}", res.err());
             let session = res.unwrap();
             println!("Title: {}", session.title);
@@ -1785,18 +1920,18 @@ mod tests {
     #[test]
     fn test_pdf_reader() {
         if let Some(path) = resolve_test_file("3D LAB_HOP DONG GIA CONG NGUYEN NGOC PHONG.pdf") {
-            let res = open_book_reader(path.clone());
+            let res = open_book_reader_blocking(path.clone());
             assert!(res.is_ok(), "Failed to open pdf: {:?}", res.err());
             let session = res.unwrap();
             println!("PDF Title: {}", session.title);
             println!("PDF Total Pages: {}", session.total_chapters);
             assert!(session.total_chapters >= 1);
             assert_eq!(session.format, "pdf");
-            assert!(session.chapter_html.contains("data:image/png;base64,"));
+            assert!(session.chapter_html.contains("data:image/jpeg;base64,"));
 
-            let ch2 = get_book_chapter(path, 1).unwrap();
+            let ch2 = get_book_chapter_blocking(path, 1).unwrap();
             assert_eq!(ch2.chapter_index, 1);
-            assert!(ch2.html.contains("data:image/png;base64,"));
+            assert!(ch2.html.contains("data:image/jpeg;base64,"));
         }
     }
 
@@ -1805,7 +1940,7 @@ mod tests {
         let path_opt = resolve_test_file("chat-Nguyên Nhân Sâu Xa Của Tai Biến Theo Các Góc Nhìn.txt");
         let path = path_opt.unwrap_or_else(|| "/home/ka/Books/chat-Nguyên Nhân Sâu Xa Của Tai Biến Theo Các Góc Nhìn.txt".to_string());
         if Path::new(&path).exists() {
-            let res = open_book_reader(path);
+            let res = open_book_reader_blocking(path);
             assert!(res.is_ok(), "Failed to open txt: {:?}", res.err());
             let session = res.unwrap();
             println!("Title: {}", session.title);
@@ -1839,11 +1974,11 @@ mod tests {
             zip.finish().unwrap();
         }
 
-        let session = open_book_reader(test_cbz_path.to_string()).unwrap();
+        let session = open_book_reader_blocking(test_cbz_path.to_string()).unwrap();
         assert_eq!(session.total_chapters, 2);
         assert_eq!(session.format, "cbz");
 
-        let ch2 = get_book_chapter(test_cbz_path.to_string(), 1).unwrap();
+        let ch2 = get_book_chapter_blocking(test_cbz_path.to_string(), 1).unwrap();
         assert_eq!(ch2.chapter_index, 1);
         assert!(ch2.html.contains(r#"<img src="data:image/png;base64,"#));
 
@@ -1970,7 +2105,7 @@ echo hello
         let content = "# Tiêu đề\n\nMột đoạn **đậm** và `code`.\n";
         let p = write_temp("contract.md", content);
 
-        let s = open_book_reader(p.to_string_lossy().to_string()).unwrap();
+        let s = open_book_reader_blocking(p.to_string_lossy().to_string()).unwrap();
         assert_eq!(s.format, "md");
         assert_eq!(s.title, "Tiêu đề");
         assert_eq!(s.total_chapters, 1);
@@ -1986,7 +2121,7 @@ echo hello
     fn char_md_toc_from_headings() {
         let p = write_temp("toc.md", "# Chương A\n\n## Mục B\n\n### Mục C\n\nnội dung\n");
 
-        let s = open_book_reader(p.to_string_lossy().to_string()).unwrap();
+        let s = open_book_reader_blocking(p.to_string_lossy().to_string()).unwrap();
         assert_eq!(s.title, "Chương A");
         assert_eq!(s.toc.len(), 3);
         assert_eq!(s.toc[0].title, "Chương A");
@@ -2003,7 +2138,7 @@ echo hello
         // CHAR-BUG B7: index vượt biên âm thầm trả chương 0 thay vì lỗi.
         let p = write_temp("oob.md", "# Chỉ một chương\n\nnội dung\n");
 
-        let ch = get_book_chapter(p.to_string_lossy().to_string(), 99).unwrap();
+        let ch = get_book_chapter_blocking(p.to_string_lossy().to_string(), 99).unwrap();
         assert_eq!(ch.chapter_index, 0);
         assert!(ch.html.contains("Chỉ một chương"));
 
@@ -2014,7 +2149,7 @@ echo hello
     fn char_txt_lf_paragraphs() {
         let p = write_temp("lf.txt", "đoạn 1\n\nđoạn 2\n\nđoạn 3\n");
 
-        let s = open_book_reader(p.to_string_lossy().to_string()).unwrap();
+        let s = open_book_reader_blocking(p.to_string_lossy().to_string()).unwrap();
         assert_eq!(s.format, "txt");
         assert_eq!(s.total_chapters, 1);
         assert_eq!(s.chapter_html.matches("<p ").count(), 3);
@@ -2029,7 +2164,7 @@ echo hello
         // Khi sửa bug: đổi 1 -> 2 và bỏ assert '\r'.
         let p = write_temp("crlf.txt", "đoạn 1\r\n\r\nđoạn 2\r\n");
 
-        let s = open_book_reader(p.to_string_lossy().to_string()).unwrap();
+        let s = open_book_reader_blocking(p.to_string_lossy().to_string()).unwrap();
         assert_eq!(s.chapter_html.matches("<p ").count(), 1);
         assert!(s.chapter_html.contains("\r<br/>"));
 
@@ -2040,7 +2175,7 @@ echo hello
     fn char_txt_escapes_html() {
         let p = write_temp("escape.txt", "a < b & c > d\n");
 
-        let s = open_book_reader(p.to_string_lossy().to_string()).unwrap();
+        let s = open_book_reader_blocking(p.to_string_lossy().to_string()).unwrap();
         assert!(s.chapter_html.contains("a &lt; b &amp; c &gt; d"));
         assert!(!s.chapter_html.contains("< b"));
 
