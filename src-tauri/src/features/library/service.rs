@@ -5,7 +5,7 @@
 //! toàn bộ EPUB/CBZ/PDF (55,6 ms → 0,39 ms cho 11 sách).
 
 use super::meta;
-use crate::BookMetadata;
+use crate::{AppSettings, BookMetadata};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use epub::doc::EpubDoc;
@@ -19,9 +19,11 @@ fn metadata_cache() -> &'static Mutex<HashMap<String, BookMetadata>> {
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-pub fn scan(custom_dir: Option<String>) -> Result<Vec<BookMetadata>, String> {
-    let settings = crate::load_settings();
-    let dir_str = custom_dir.unwrap_or(settings.local_library_dir);
+pub fn scan(
+    settings: &AppSettings,
+    custom_dir: Option<String>,
+) -> Result<Vec<BookMetadata>, String> {
+    let dir_str = custom_dir.unwrap_or_else(|| settings.local_library_dir.clone());
     let dir = Path::new(&dir_str);
 
     if !dir.exists() {
@@ -124,8 +126,7 @@ pub fn scan(custom_dir: Option<String>) -> Result<Vec<BookMetadata>, String> {
     Ok(books)
 }
 
-pub fn import(source_path: String) -> Result<String, String> {
-    let settings = crate::load_settings();
+pub fn import(settings: &AppSettings, source_path: String) -> Result<String, String> {
     let library_dir = PathBuf::from(&settings.local_library_dir);
     let _ = fs::create_dir_all(&library_dir);
 

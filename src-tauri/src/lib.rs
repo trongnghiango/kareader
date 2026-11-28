@@ -1,13 +1,17 @@
 use serde::{Deserialize, Serialize};
+use tauri::Manager;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use epub_builder::{EpubBuilder, EpubContent, ReferenceType, ZipLibrary};
 use pulldown_cmark::{html, Event, Options, Parser};
 use crate::features::sync::service as sync_service;
+use state::AppState;
 
 mod features;
+mod settings;
 mod shared;
+mod state;
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct OmarchyTheme {
@@ -34,7 +38,7 @@ impl Default for OmarchyTheme {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub struct AppSettings {
     pub kindle_ip: String,
     pub kindle_port: u16,
@@ -43,25 +47,15 @@ pub struct AppSettings {
     pub kindle_password: String,
     pub remote_books_dir: String,
     pub local_library_dir: String,
-    #[serde(default = "default_editor_font")]
+    #[serde(default = "crate::settings::default_editor_font")]
     pub editor_font: String,
 }
 
-fn default_editor_font() -> String {
-    "JetBrainsMono Nerd Font".to_string()
-}
 
-fn get_default_data_dir() -> PathBuf {
-    let base = dirs::data_dir().unwrap_or_else(|| {
-        let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/home/ka"));
-        home.join(".local/share")
-    });
-    base.join("kareader").join("books")
-}
 
 impl Default for AppSettings {
     fn default() -> Self {
-        let default_lib = get_default_data_dir();
+        let default_lib = crate::settings::default_data_dir();
         Self {
             kindle_ip: "192.168.1.15".to_string(),
             kindle_port: 2222,
@@ -69,7 +63,7 @@ impl Default for AppSettings {
             kindle_password: String::new(),
             remote_books_dir: "/mnt/us/documents/Books".to_string(),
             local_library_dir: default_lib.to_string_lossy().to_string(),
-            editor_font: default_editor_font(),
+            editor_font: crate::settings::default_editor_font(),
         }
     }
 }
@@ -147,13 +141,6 @@ pub struct KualInstallResult {
     pub duration_ms: u64,
 }
 
-fn get_config_dir() -> PathBuf {
-    let base = dirs::config_dir().unwrap_or_else(|| {
-        let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/home/ka"));
-        home.join(".config")
-    });
-    base.join("kareader")
-}
 
 
 #[tauri::command]
@@ -222,109 +209,19 @@ fn load_omarchy_theme() -> OmarchyTheme {
 }
 
 #[tauri::command]
-fn load_settings() -> AppSettings {
-    let dir = get_config_dir();
-    let _ = fs::create_dir_all(&dir);
-
-    // Ensure standard Unix/Linux data directory exists (~/.local/share/kareader/books)
-    let default_data_dir = get_default_data_dir();
-    let _ = fs::create_dir_all(&default_data_dir);
-
-    // If default data dir is empty and legacy ~/Books exists, automatically seed/copy books across
-    if let Ok(entries) = fs::read_dir(&default_data_dir) {
-        if entries.count() == 0 {
-            if let Some(home) = dirs::home_dir() {
-                let old_books = home.join("Books");
-                if old_books.exists() && old_books.is_dir() {
-                    if let Ok(old_entries) = fs::read_dir(&old_books) {
-                        for entry in old_entries.flatten() {
-                            let src = entry.path();
-                            if src.is_file() {
-                                if let Some(fname) = src.file_name() {
-                                    let dest = default_data_dir.join(fname);
-                                    let _ = fs::copy(&src, &dest);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // Standard Unix config: check config.json first, then settings.json
-    let config_json = dir.join("config.json");
-    let settings_json = dir.join("settings.json");
-
-    let loaded_str = if config_json.exists() {
-        fs::read_to_string(&config_json).ok()
-    } else if settings_json.exists() {
-        fs::read_to_string(&settings_json).ok()
-    } else {
-        // Fallback: check migration from legacy omawrite-reader if exists
-        let old_config = dirs::config_dir()
-            .unwrap_or_else(|| PathBuf::from("/home/ka/.config"))
-            .join("omawrite-reader")
-            .join("settings.json");
-        if old_config.exists() {
-            fs::read_to_string(&old_config).ok()
-        } else {
-            None
-        }
-    };
-
-    let mut settings = if let Some(content) = loaded_str {
-        serde_json::from_str::<AppSettings>(&content).unwrap_or_default()
-    } else {
-        AppSettings::default()
-    };
-
-    if settings.kindle_user.trim().is_empty() {
-        settings.kindle_user = "root".to_string();
-    }
-    if settings.editor_font.trim().is_empty() || settings.editor_font.to_lowercase() == "omarchy" {
-        settings.editor_font = default_editor_font();
-    }
-    if settings.local_library_dir.trim().is_empty() {
-        settings.local_library_dir = default_data_dir.to_string_lossy().to_string();
-    }
-
-    // Ensure config is persisted to .config/kareader/config.json
-    let _ = save_settings(settings.clone());
-
-    settings
+fn load_settings(state: tauri::State<'_, AppState>) -> AppSettings {
+    state.settings()
 }
 
 #[tauri::command]
-fn save_settings(settings: AppSettings) -> Result<String, String> {
-    let dir = get_config_dir();
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-
-    let mut clean_settings = settings;
-    if clean_settings.kindle_user.trim().is_empty() {
-        clean_settings.kindle_user = "root".to_string();
-    }
-    if clean_settings.editor_font.trim().is_empty() || clean_settings.editor_font.to_lowercase() == "omarchy" {
-        clean_settings.editor_font = default_editor_font();
-    }
-    if clean_settings.local_library_dir.trim().is_empty() {
-        clean_settings.local_library_dir = get_default_data_dir().to_string_lossy().to_string();
-    }
-
-    // Ensure the data directory exists
-    let _ = fs::create_dir_all(Path::new(&clean_settings.local_library_dir));
-
-    let json = serde_json::to_string_pretty(&clean_settings).map_err(|e| e.to_string())?;
-
-    // Standard Unix/Linux config file: ~/.config/kareader/config.json
-    let config_path = dir.join("config.json");
-    fs::write(&config_path, &json).map_err(|e| e.to_string())?;
-
-    // Also write settings.json for backward compatibility
-    let settings_path = dir.join("settings.json");
-    let _ = fs::write(&settings_path, &json);
-
-    Ok("Cấu hình Kareader đã được lưu thành công".to_string())
+fn save_settings(
+    state: tauri::State<'_, AppState>,
+    settings: AppSettings,
+) -> Result<String, String> {
+    let normalized = crate::settings::normalize(settings);
+    let message = crate::settings::save(&normalized)?;
+    state.set_settings(normalized);
+    Ok(message)
 }
 
 
@@ -361,8 +258,12 @@ async fn send_book_to_kindle(
 }
 
 
+// Hợp đồng IPC với FE là danh sách tham số phẳng (mỗi khoá là 1 field JSON).
+// Gộp thành struct ở đây sẽ phải đổi phía TS; việc đó thuộc nhát B4.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 async fn send_markdown_to_kindle(
+    state: tauri::State<'_, AppState>,
     ip: String,
     port: u16,
     user: Option<String>,
@@ -373,11 +274,21 @@ async fn send_markdown_to_kindle(
     content: String,
     as_epub: bool,
 ) -> Result<TransferResult, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        sync_service::send_markdown(ip, port, user, password, remote_dir, title, author, content, as_epub)
-    })
-    .await
-    .map_err(|e| format!("Lỗi tác vụ nền: {}", e))?
+    let job = sync_service::MarkdownJob {
+        ip,
+        port,
+        user,
+        password,
+        remote_dir,
+        title,
+        author,
+        content,
+        as_epub,
+        library_dir: PathBuf::from(&state.settings().local_library_dir),
+    };
+    tauri::async_runtime::spawn_blocking(move || job.run())
+        .await
+        .map_err(|e| format!("Lỗi tác vụ nền: {}", e))?
 }
 
 
@@ -438,30 +349,44 @@ fn save_markdown_file_blocking(path: String, content: String) -> Result<String, 
 }
 
 #[tauri::command]
-async fn import_file_to_library(source_path: String) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || crate::features::library::service::import(source_path))
-        .await
-        .map_err(|e| format!("Lỗi tác vụ nền: {}", e))?
+async fn import_file_to_library(
+    state: tauri::State<'_, AppState>,
+    source_path: String,
+) -> Result<String, String> {
+    let settings = state.settings();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::features::library::service::import(&settings, source_path)
+    })
+    .await
+    .map_err(|e| format!("Lỗi tác vụ nền: {}", e))?
 }
 
 
 #[tauri::command]
-async fn scan_library(custom_dir: Option<String>) -> Result<Vec<BookMetadata>, String> {
-    tauri::async_runtime::spawn_blocking(move || crate::features::library::service::scan(custom_dir))
-        .await
-        .map_err(|e| format!("Lỗi tác vụ nền: {}", e))?
+async fn scan_library(
+    state: tauri::State<'_, AppState>,
+    custom_dir: Option<String>,
+) -> Result<Vec<BookMetadata>, String> {
+    let settings = state.settings();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::features::library::service::scan(&settings, custom_dir)
+    })
+    .await
+    .map_err(|e| format!("Lỗi tác vụ nền: {}", e))?
 }
 
 
 #[tauri::command]
 async fn export_markdown_to_epub(
+    state: tauri::State<'_, AppState>,
     title: String,
     author: String,
     markdown_content: String,
     save_path: Option<String>,
 ) -> Result<String, String> {
+    let library_dir = PathBuf::from(&state.settings().local_library_dir);
     tauri::async_runtime::spawn_blocking(move || {
-        export_markdown_to_epub_blocking(title, author, markdown_content, save_path)
+        export_markdown_to_epub_blocking(title, author, markdown_content, save_path, library_dir)
     })
     .await
     .map_err(|e| format!("Lỗi tác vụ nền: {}", e))?
@@ -472,9 +397,8 @@ fn export_markdown_to_epub_blocking(
     author: String,
     markdown_content: String,
     save_path: Option<String>,
+    library_dir: PathBuf,
 ) -> Result<String, String> {
-    let settings = load_settings();
-    let library_dir = PathBuf::from(settings.local_library_dir);
     let _ = fs::create_dir_all(&library_dir);
 
     let clean_title = if title.trim().is_empty() { "Untitled" } else { title.trim() };
@@ -608,18 +532,6 @@ fn export_markdown_to_epub_blocking(
 
     Ok(output_file.to_string_lossy().to_string())
 }
-
-
-
-
-
-
-/// Cache metadata sách theo (path, size, mtime) để `scan_library` lần 2 trở đi
-/// không phải mở lại EPUB/CBZ/PDF. Key đổi khi file đổi ⇒ không cần invalidate tay.
-
-
-
-
 
 
 #[tauri::command]
@@ -762,10 +674,10 @@ fn get_book_chapter_blocking(path: String, chapter_index: usize) -> Result<Reade
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .setup(|_app| {
-            // Ensure XDG config directory (~/.config/kareader) and data directory (~/.local/share/kareader/books)
-            // are initialized and seeded on app startup
-            let _ = load_settings();
+        .setup(|app| {
+            // Nạp cấu hình đúng một lần: trước đây mỗi command tự gọi
+            // load_settings() (đọc + ghi 2 file JSON + read_dir mỗi lần).
+            app.manage(AppState::new(settings::load()));
             Ok(())
         })
         .plugin(tauri_plugin_dialog::init())
@@ -800,7 +712,7 @@ mod tests {
     use std::time::Duration;
 
     fn resolve_test_file(filename: &str) -> Option<String> {
-        let xdg_path = get_default_data_dir().join(filename);
+        let xdg_path = crate::settings::default_data_dir().join(filename);
         if xdg_path.exists() {
             return Some(xdg_path.to_string_lossy().to_string());
         }
@@ -813,11 +725,12 @@ mod tests {
 
     #[test]
     fn test_load_and_save_kareader_config() {
-        let settings = load_settings();
-        let config_dir = get_config_dir();
+        let settings = crate::settings::normalize(crate::settings::load());
+        let config_dir = crate::settings::config_dir();
         assert!(config_dir.ends_with("kareader"));
         assert!(config_dir.join("config.json").exists(), "config.json should exist in {:?}", config_dir);
         assert!(config_dir.join("settings.json").exists(), "settings.json should exist in {:?}", config_dir);
+        // Trên FS chỉ đọc (CI, sandbox) thì bỏ qua phần ghi, không làm đỏ test.
 
         let data_dir = PathBuf::from(&settings.local_library_dir);
         assert!(data_dir.exists(), "Data library dir should exist: {:?}", data_dir);
@@ -829,11 +742,11 @@ mod tests {
     #[test]
     fn test_bench_scan_library() {
         let t0 = std::time::Instant::now();
-        let books = crate::features::library::service::scan(None).unwrap();
+        let books = crate::features::library::service::scan(&crate::settings::load(), None).unwrap();
         let cold = t0.elapsed();
 
         let t1 = std::time::Instant::now();
-        let books_cached = crate::features::library::service::scan(None).unwrap();
+        let books_cached = crate::features::library::service::scan(&crate::settings::load(), None).unwrap();
         let warm = t1.elapsed();
 
         println!(
@@ -1172,6 +1085,7 @@ echo hello
             "Ka".to_string(),
             "# Tiêu đề kiểm thử\n\nNội dung **đậm**.\n\n- một\n- hai\n".to_string(),
             Some(out.to_string_lossy().to_string()),
+            std::env::temp_dir(),
         )
         .expect("export epub");
 

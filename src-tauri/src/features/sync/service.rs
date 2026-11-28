@@ -85,37 +85,62 @@ pub fn send_book(
     })
 }
 
-/// Gửi nội dung đang soạn: đóng gói EPUB hoặc ghi ra .md, rồi đẩy qua `send_book`.
-pub fn send_markdown(
-    ip: String,
-    port: u16,
-    user: Option<String>,
-    password: Option<String>,
-    remote_dir: String,
-    title: String,
-    author: String,
-    content: String,
-    as_epub: bool,
-) -> Result<TransferResult, String> {
-    let settings = crate::load_settings();
-    let library_dir = PathBuf::from(&settings.local_library_dir);
-    let _ = fs::create_dir_all(&library_dir);
+/// Một lần gửi tài liệu đang soạn.
+///
+/// Command IPC vẫn giữ danh sách tham số phẳng (hợp đồng với FE không đổi),
+/// nhưng service nhận một struct thay vì 10 tham số.
+pub struct MarkdownJob {
+    pub ip: String,
+    pub port: u16,
+    pub user: Option<String>,
+    pub password: Option<String>,
+    pub remote_dir: String,
+    pub title: String,
+    pub author: String,
+    pub content: String,
+    pub as_epub: bool,
+    pub library_dir: PathBuf,
+}
 
-    let clean_title = if title.trim().is_empty() {
-        "Untitled"
-    } else {
-        title.trim()
-    };
-    let safe_title =
-        clean_title.replace(|c: char| !c.is_alphanumeric() && c != ' ' && c != '-', "_");
+impl MarkdownJob {
+    pub fn run(self) -> Result<TransferResult, String> {
+        let MarkdownJob {
+            ip,
+            port,
+            user,
+            password,
+            remote_dir,
+            title,
+            author,
+            content,
+            as_epub,
+            library_dir,
+        } = self;
 
-    let local_file_path = if as_epub {
-        crate::export_markdown_to_epub_blocking(clean_title.to_string(), author, content, None)?
-    } else {
-        let md_path = library_dir.join(format!("{}.md", safe_title));
-        fs::write(&md_path, &content).map_err(|e| e.to_string())?;
-        md_path.to_string_lossy().to_string()
-    };
+        let _ = fs::create_dir_all(&library_dir);
 
-    send_book(ip, port, user, password, remote_dir, local_file_path)
+        let clean_title = if title.trim().is_empty() {
+            "Untitled"
+        } else {
+            title.trim()
+        };
+        let safe_title =
+            clean_title.replace(|c: char| !c.is_alphanumeric() && c != ' ' && c != '-', "_");
+
+        let local_file_path = if as_epub {
+            crate::export_markdown_to_epub_blocking(
+                clean_title.to_string(),
+                author,
+                content,
+                None,
+                library_dir,
+            )?
+        } else {
+            let md_path = library_dir.join(format!("{}.md", safe_title));
+            fs::write(&md_path, &content).map_err(|e| e.to_string())?;
+            md_path.to_string_lossy().to_string()
+        };
+
+        send_book(ip, port, user, password, remote_dir, local_file_path)
+    }
 }
