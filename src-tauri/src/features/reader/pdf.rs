@@ -1,0 +1,113 @@
+//! PDF: render từng trang thành ảnh và cache theo (path, mtime, size, page, dpi).
+//!
+//! `pdfinfo`/`pdftoppm` là subprocess, chỉ được gọi từ đây và từ
+//! `lib.rs::get_pdf_info` (dùng cho scan thư viện). Nhát sau sẽ bọc sau trait
+//! `PdfRenderer` để thay được bằng backend cross-platform (pdfium/mupdf).
+
+use crate::{ReaderChapter, ReaderTocItem};
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// 110 dpi JPEG: đo trên PDF thật, PNG 150 dpi tốn 3,35 s / 350 KB base64,
+/// JPEG 110 dpi tốn ~0,5 s / ~110 KB mà vẫn đọc rõ chữ.
+const PDF_DPI: u32 = 110;
+
+pub struct PdfOpen {
+    pub title: String,
+    pub author: String,
+    pub total_pages: usize,
+    pub toc: Vec<ReaderTocItem>,
+    pub first_page_html: String,
+}
+
+pub fn open(path: &Path) -> Result<PdfOpen, String> {
+    let (title, author, total_pages) = crate::get_pdf_info(path);
+
+    let mut toc = Vec::new();
+    for i in 0..total_pages {
+        toc.push(ReaderTocItem {
+            title: format!("Trang {}", i + 1),
+            chapter_index: i,
+        });
+    }
+
+    let first_page_html = render_page_html(path, 1, total_pages)?;
+
+    Ok(PdfOpen {
+        title,
+        author,
+        total_pages,
+        toc,
+        first_page_html,
+    })
+}
+
+pub fn chapter(path: &Path, chapter_index: usize) -> Result<ReaderChapter, String> {
+    let (_, _, total_pages) = crate::get_pdf_info(path);
+    let target_page = (chapter_index + 1).min(total_pages).max(1);
+    let html = render_page_html(path, target_page, total_pages)?;
+
+    Ok(ReaderChapter {
+        // Giữ nguyên hành vi cũ: `chapter_index` trả về là index được yêu cầu,
+        // còn tiêu đề dùng số trang 1-based.
+        chapter_index,
+        title: format!("Trang {}/{}", target_page, total_pages),
+        html,
+    })
+}
+
+fn page_cache_path(path: &Path, page_1_based: usize) -> PathBuf {
+    crate::get_cache_dir().join(format!(
+        "page-{}-{}-{}.jpg",
+        crate::get_file_cache_key(path),
+        page_1_based,
+        PDF_DPI
+    ))
+}
+
+pub fn render_page_html(
+    path: &Path,
+    page_1_based: usize,
+    total_pages: usize,
+) -> Result<String, String> {
+    let cached = page_cache_path(path, page_1_based);
+
+    let bytes = if cached.exists() {
+        fs::read(&cached).map_err(|e| e.to_string())?
+    } else {
+        // Prefix tạm nằm cùng thư mục cache (không dùng /tmp: tránh race giữa 2
+        // invoke đồng thời và tránh symlink attack qua tên file đoán được).
+        let stem = cached.with_extension("");
+        let temp_prefix = format!("{}.{}.part", stem.display(), std::process::id());
+        let produced = PathBuf::from(format!("{}.jpg", temp_prefix));
+        let page = page_1_based.to_string();
+        let dpi = PDF_DPI.to_string();
+
+        let status = Command::new("pdftoppm")
+            .args(["-jpeg", "-r", &dpi, "-f", &page, "-l", &page, "-singlefile"])
+            .arg(path)
+            .arg(&temp_prefix)
+            .status()
+            .map_err(|e| format!("Không thể chạy pdftoppm: {}", e))?;
+
+        if !status.success() || !produced.exists() {
+            let _ = fs::remove_file(&produced);
+            return Err("Lỗi kết xuất trang PDF sang hình ảnh".to_string());
+        }
+        fs::rename(&produced, &cached).map_err(|e| e.to_string())?;
+        fs::read(&cached).map_err(|e| e.to_string())?
+    };
+
+    let data_url = format!("data:image/jpeg;base64,{}", BASE64.encode(&bytes));
+
+    Ok(format!(
+        r#"<div style="text-align: center; margin: 0 auto; max-width: 100%;">
+            <img src="{}" style="max-height: 85vh; max-width: 100%; object-fit: contain; border-radius: 6px; box-shadow: 0 4px 20px rgba(0,0,0,0.4); margin: 0 auto;" />
+            <div style="font-family: monospace; font-size: 11px; opacity: 0.6; margin-top: 12px;">Trang {} / {}</div>
+        </div>"#,
+        data_url, page_1_based, total_pages
+    ))
+}

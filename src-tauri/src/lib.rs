@@ -1,21 +1,21 @@
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
-use std::io::{Read, Seek, Write};
-use std::net::TcpStream;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::collections::HashMap;
 use std::process::Command;
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use epub::doc::EpubDoc;
 use epub_builder::{EpubBuilder, EpubContent, ReferenceType, ZipLibrary};
 use pulldown_cmark::{html, Event, Options, Parser};
 use regex::Regex;
-use ssh2::{OpenFlags, OpenType, Session};
+use crate::features::sync::service as sync_service;
+use crate::shared::sftp as sftp_ops;
 
 mod features;
+mod shared;
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct OmarchyTheme {
@@ -163,50 +163,6 @@ fn get_config_dir() -> PathBuf {
     base.join("kareader")
 }
 
-fn authenticate_session(sess: &mut Session, username: &str, password: &str) -> Result<(), String> {
-    let clean_user = if username.trim().is_empty() {
-        "root"
-    } else {
-        username.trim()
-    };
-
-    let _ = sess.auth_methods(clean_user);
-    if sess.authenticated() {
-        return Ok(());
-    }
-
-    let clean_pw = password.trim();
-    if let Ok(_) = sess.userauth_password(clean_user, clean_pw) {
-        if sess.authenticated() {
-            return Ok(());
-        }
-    }
-
-    if !clean_pw.is_empty() {
-        if let Ok(_) = sess.userauth_password(clean_user, "") {
-            if sess.authenticated() {
-                return Ok(());
-            }
-        }
-    }
-
-    for fallback in ["", "koreader", "root", "mario"] {
-        if let Ok(_) = sess.userauth_password(clean_user, fallback) {
-            if sess.authenticated() {
-                return Ok(());
-            }
-        }
-    }
-
-    if !sess.authenticated() {
-        return Err(format!(
-            "Không thể xác thực SSH với user '{}'. Vui lòng kiểm tra lại cấu hình.",
-            clean_user
-        ));
-    }
-
-    Ok(())
-}
 
 #[tauri::command]
 async fn get_system_fonts() -> Vec<String> {
@@ -379,33 +335,6 @@ fn save_settings(settings: AppSettings) -> Result<String, String> {
     Ok("Cấu hình Kareader đã được lưu thành công".to_string())
 }
 
-fn test_kindle_connection_blocking(
-    ip: String,
-    port: u16,
-    user: Option<String>,
-    password: Option<String>,
-) -> Result<String, String> {
-    let addr = format!("{}:{}", ip, port);
-    let socket = TcpStream::connect_timeout(
-        &addr.parse().map_err(|e| format!("Địa chỉ IP không hợp lệ: {}", e))?,
-        Duration::from_secs(4),
-    ).map_err(|e| format!("Không thể kết nối tới KOReader tại {}: {}", addr, e))?;
-
-    let _ = socket.set_nodelay(true);
-    let _ = socket.set_read_timeout(Some(Duration::from_secs(5)));
-    let _ = socket.set_write_timeout(Some(Duration::from_secs(5)));
-
-    let mut sess = Session::new().map_err(|e| e.to_string())?;
-    sess.set_tcp_stream(socket);
-    sess.set_timeout(5000);
-    sess.handshake().map_err(|e| format!("SSH Handshake thất bại: {}", e))?;
-    
-    let username = user.unwrap_or_else(|| "root".to_string());
-    let pw = password.unwrap_or_default();
-    authenticate_session(&mut sess, &username, &pw)?;
-
-    Ok(format!("Đã kết nối và xác thực thành công tới KOReader ({})!", addr))
-}
 
 #[tauri::command]
 async fn test_kindle_connection(
@@ -415,114 +344,13 @@ async fn test_kindle_connection(
     password: Option<String>,
 ) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        test_kindle_connection_blocking(ip, port, user, password)
+        sync_service::test_connection(ip, port, user, password)
     })
     .await
     .map_err(|e| format!("Lỗi tác vụ nền: {}", e))?
 }
 
-fn sftp_mkdir_p(sftp: &ssh2::Sftp, remote_dir: &str) {
-    let clean = remote_dir.trim_end_matches('/');
-    let mut current = String::new();
-    for part in clean.split('/') {
-        if part.is_empty() {
-            current.push('/');
-            continue;
-        }
-        if !current.ends_with('/') {
-            current.push('/');
-        }
-        current.push_str(part);
-        let _ = sftp.mkdir(Path::new(&current), 0o755);
-    }
-}
 
-fn send_book_to_kindle_blocking(
-    ip: String,
-    port: u16,
-    user: Option<String>,
-    password: Option<String>,
-    remote_dir: String,
-    local_path: String,
-) -> Result<TransferResult, String> {
-    let path = Path::new(&local_path);
-    if !path.exists() {
-        return Err(format!("File không tồn tại: {}", local_path));
-    }
-
-    let filename = path.file_name()
-        .ok_or_else(|| "Tên file không hợp lệ".to_string())?
-        .to_string_lossy()
-        .to_string();
-
-    let addr = format!("{}:{}", ip, port);
-    let socket = TcpStream::connect_timeout(
-        &addr.parse().map_err(|e| format!("Địa chỉ Kindle không hợp lệ: {}", e))?,
-        Duration::from_secs(5),
-    ).map_err(|e| format!("Không kết nối được tới Kindle tại {}: {}. Vui lòng kiểm tra màn hình Kindle có sáng và đã bật SSH Server trong KOReader chưa.", addr, e))?;
-
-    // Enable TCP_NODELAY and socket timeouts to prevent freeze while allowing Kindle flash writes
-    let _ = socket.set_nodelay(true);
-    let _ = socket.set_read_timeout(Some(Duration::from_secs(30)));
-    let _ = socket.set_write_timeout(Some(Duration::from_secs(30)));
-
-    let mut sess = Session::new().map_err(|e| e.to_string())?;
-    sess.set_tcp_stream(socket);
-    sess.set_timeout(30_000); // 30 seconds per SFTP packet operation
-    sess.handshake().map_err(|e| format!("SSH handshake thất bại: {}", e))?;
-
-    let username = user.unwrap_or_else(|| "root".to_string());
-    let pw = password.unwrap_or_default();
-    authenticate_session(&mut sess, &username, &pw)?;
-
-    let sftp = sess.sftp().map_err(|e| format!("Không mở được SFTP channel: {}", e))?;
-
-    // Recursively ensure all remote parent directories exist
-    sftp_mkdir_p(&sftp, &remote_dir);
-
-    let clean_remote_dir = remote_dir.trim_end_matches('/');
-    let remote_file_path = format!("{}/{}", clean_remote_dir, filename);
-
-    // Open remote file with WRITE | CREATE | TRUNCATE for clean overwrite
-    let mut remote_file = sftp.open_mode(
-        Path::new(&remote_file_path),
-        OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::TRUNCATE,
-        0o644,
-        OpenType::File,
-    ).map_err(|e| format!("Không thể tạo/mở file trên Kindle ({}): {}", remote_file_path, e))?;
-
-    let mut local_file = File::open(path).map_err(|e| e.to_string())?;
-    // Use 16KB buffer chunks: guarantees compatibility with libssh2 SFTP packet maxlen (30KB) and Dropbear
-    let mut buffer = [0u8; 16 * 1024];
-    let mut total_written = 0u64;
-
-    loop {
-        let bytes_read = local_file.read(&mut buffer).map_err(|e| e.to_string())?;
-        if bytes_read == 0 {
-            break;
-        }
-        let mut slice = &buffer[..bytes_read];
-        while !slice.is_empty() {
-            let written = remote_file.write(slice).map_err(|e| {
-                format!("Lỗi ghi dữ liệu SFTP (đã truyền {} bytes): {}", total_written, e)
-            })?;
-            if written == 0 {
-                return Err(format!("SFTP connection stalled sau khi truyền {} bytes", total_written));
-            }
-            slice = &slice[written..];
-            total_written += written as u64;
-        }
-    }
-
-    let _ = remote_file.flush();
-
-    Ok(TransferResult {
-        success: true,
-        filename,
-        bytes_sent: total_written,
-        message: format!("Đã đồng bộ {} bytes sang Kindle ({})", total_written, remote_file_path),
-    })
-}
 
 #[tauri::command]
 async fn send_book_to_kindle(
@@ -534,42 +362,12 @@ async fn send_book_to_kindle(
     local_path: String,
 ) -> Result<TransferResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        send_book_to_kindle_blocking(ip, port, user, password, remote_dir, local_path)
+        sync_service::send_book(ip, port, user, password, remote_dir, local_path)
     })
     .await
     .map_err(|e| format!("Lỗi tác vụ nền: {}", e))?
 }
 
-fn send_markdown_to_kindle_blocking(
-    ip: String,
-    port: u16,
-    user: Option<String>,
-    password: Option<String>,
-    remote_dir: String,
-    title: String,
-    author: String,
-    content: String,
-    as_epub: bool,
-) -> Result<TransferResult, String> {
-    let settings = load_settings();
-    let library_dir = PathBuf::from(&settings.local_library_dir);
-    let _ = fs::create_dir_all(&library_dir);
-
-    let clean_title = if title.trim().is_empty() { "Untitled" } else { title.trim() };
-    let safe_title = clean_title.replace(|c: char| !c.is_alphanumeric() && c != ' ' && c != '-', "_");
-
-    let local_file_path = if as_epub {
-        // Compile to EPUB
-        export_markdown_to_epub_blocking(clean_title.to_string(), author, content, None)?
-    } else {
-        // Save as .md directly
-        let md_path = library_dir.join(format!("{}.md", safe_title));
-        fs::write(&md_path, &content).map_err(|e| e.to_string())?;
-        md_path.to_string_lossy().to_string()
-    };
-
-    send_book_to_kindle_blocking(ip, port, user, password, remote_dir, local_file_path)
-}
 
 #[tauri::command]
 async fn send_markdown_to_kindle(
@@ -584,7 +382,7 @@ async fn send_markdown_to_kindle(
     as_epub: bool,
 ) -> Result<TransferResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        send_markdown_to_kindle_blocking(ip, port, user, password, remote_dir, title, author, content, as_epub)
+        sync_service::send_markdown(ip, port, user, password, remote_dir, title, author, content, as_epub)
     })
     .await
     .map_err(|e| format!("Lỗi tác vụ nền: {}", e))?
@@ -732,55 +530,28 @@ fn install_kual_extension_blocking(
 
     // 2. Connect to Kindle SSH/SFTP
     let addr = format!("{}:{}", ip, port);
-    let socket = TcpStream::connect_timeout(
-        &addr.parse().map_err(|e| format!("Địa chỉ Kindle không hợp lệ: {}", e))?,
-        Duration::from_secs(5),
-    ).map_err(|e| format!("Không kết nối được tới Kindle tại {}: {}. Vui lòng kiểm tra màn hình Kindle có sáng và đã bật SSH Server trong KOReader chưa.", addr, e))?;
-
-    let _ = socket.set_nodelay(true);
-    let _ = socket.set_read_timeout(Some(Duration::from_secs(60)));
-    let _ = socket.set_write_timeout(Some(Duration::from_secs(60)));
-
-    let mut sess = Session::new().map_err(|e| e.to_string())?;
-    sess.set_tcp_stream(socket);
-    sess.set_timeout(60_000);
-    sess.handshake().map_err(|e| format!("SSH handshake thất bại: {}", e))?;
+    let mut sess = sftp_ops::connect(&ip, port, sftp_ops::Timeouts::INSTALL)
+        .map_err(|e| match e {
+            sftp_ops::ConnectFail::InvalidAddress(d) => format!("Địa chỉ Kindle không hợp lệ: {}", d),
+            sftp_ops::ConnectFail::Unreachable(d) => format!(
+                "Không kết nối được tới Kindle tại {}: {}. Vui lòng kiểm tra màn hình Kindle có sáng và đã bật SSH Server trong KOReader chưa.",
+                addr, d
+            ),
+            sftp_ops::ConnectFail::Handshake(d) => format!("SSH handshake thất bại: {}", d),
+        })?;
 
     let username = user.unwrap_or_else(|| "root".to_string());
     let pw = password.unwrap_or_default();
-    authenticate_session(&mut sess, &username, &pw)?;
+    sftp_ops::authenticate(&mut sess, &username, &pw)?;
 
-    // 3. SFTP Upload local zip to /tmp/kual_upload.zip
+    // 3. SFTP upload local zip to /tmp/kual_upload.zip
     {
-        let sftp = sess.sftp().map_err(|e| format!("Không mở được SFTP channel: {}", e))?;
-        sftp_mkdir_p(&sftp, "/tmp");
-        sftp_mkdir_p(&sftp, "/mnt/us/extensions");
-
-        let remote_zip = "/tmp/kual_upload.zip";
-        let mut remote_file = sftp.open_mode(
-            Path::new(remote_zip),
-            OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::TRUNCATE,
-            0o644,
-            OpenType::File,
-        ).map_err(|e| format!("Không thể tạo file tạm trên Kindle ({}): {}", remote_zip, e))?;
-
-        let mut local_file = File::open(&zip_path).map_err(|e| e.to_string())?;
-        let mut buffer = [0u8; 16 * 1024];
-        loop {
-            let bytes_read = local_file.read(&mut buffer).map_err(|e| e.to_string())?;
-            if bytes_read == 0 {
-                break;
-            }
-            let mut slice = &buffer[..bytes_read];
-            while !slice.is_empty() {
-                let written = remote_file.write(slice).map_err(|e| format!("Lỗi ghi dữ liệu SFTP: {}", e))?;
-                if written == 0 {
-                    return Err("SFTP connection stalled khi truyền file ZIP".to_string());
-                }
-                slice = &slice[written..];
-            }
-        }
-        let _ = remote_file.flush();
+        let channel = sess
+            .sftp()
+            .map_err(|e| format!("Không mở được SFTP channel: {}", e))?;
+        sftp_ops::mkdir_p(&channel, "/tmp");
+        sftp_ops::mkdir_p(&channel, "/mnt/us/extensions");
+        sftp_ops::upload_file(&channel, Path::new(&zip_path), "/tmp/kual_upload.zip")?;
     }
 
     // 4. Remote execution via SSH exec channel
@@ -1213,57 +984,7 @@ fn export_markdown_to_epub_blocking(
     Ok(output_file.to_string_lossy().to_string())
 }
 
-fn inline_epub_resources<R: Read + Seek>(html: &str, doc: &mut EpubDoc<R>) -> String {
-    let re_img = Regex::new(r#"(?i)<imgs+[^>]*src=["']([^"']+)["'][^>]*>"#).unwrap();
-    let mut replacements: Vec<(String, String)> = Vec::new();
 
-    for cap in re_img.captures_iter(html) {
-        if let Some(m) = cap.get(1) {
-            let src = m.as_str();
-            if !src.starts_with("data:") && !src.starts_with("http:") && !src.starts_with("https:") {
-                let filename = Path::new(src).file_name().and_then(|f| f.to_str()).unwrap_or("");
-                let found = doc.resources.iter().find(|(_k, v)| {
-                    v.path.ends_with(src) || v.path.file_name().and_then(|f| f.to_str()) == Some(filename)
-                });
-
-                if let Some((_id, res_item)) = found {
-                    let path = res_item.path.clone();
-                    let mime = res_item.mime.clone();
-                    if let Some(bytes) = doc.get_resource_by_path(&path) {
-                        let b64 = BASE64.encode(&bytes);
-                        let data_url = format!("data:{};base64,{}", mime, b64);
-                        replacements.push((src.to_string(), data_url));
-                    }
-                }
-            }
-        }
-    }
-
-    let mut result = html.to_string();
-    for (old_src, new_data) in replacements {
-        result = result.replace(&format!(r#"src="{}""#, old_src), &format!(r#"src="{}""#, new_data));
-        result = result.replace(&format!(r#"src='{}'"#, old_src), &format!(r#"src='{}'"#, new_data));
-    }
-
-    result
-}
-
-fn flatten_toc<R: Read + Seek>(doc: &EpubDoc<R>, points: &[epub::doc::NavPoint], list: &mut Vec<ReaderTocItem>) {
-    for p in points {
-        let chapter_idx = doc.resource_uri_to_chapter(&p.content).unwrap_or(0);
-        list.push(ReaderTocItem {
-            title: if p.label.trim().is_empty() {
-                format!("Chương {}", chapter_idx + 1)
-            } else {
-                p.label.clone()
-            },
-            chapter_index: chapter_idx,
-        });
-        if !p.children.is_empty() {
-            flatten_toc(doc, &p.children, list);
-        }
-    }
-}
 
 fn get_pdf_info(path: &Path) -> (String, String, usize) {
     // `pdfinfo` tốn ~29 ms/lần; trước đây mỗi lần lật trang PDF đều gọi lại.
@@ -1445,55 +1166,6 @@ fn get_cbz_cover_data_url(path: &Path) -> Option<String> {
     None
 }
 
-fn render_pdf_page_to_html(path: &Path, page_1_based: usize, total_pages: usize) -> Result<String, String> {
-    // Trang PDF cache theo (path, mtime, size, page, dpi) và render bằng JPEG
-    // 110 dpi: đo trên PDF thật, PNG 150 dpi tốn 3,35 s / 350 KB base64; JPEG
-    // 110 dpi tốn ~0,5 s / ~110 KB mà vẫn đọc rõ chữ.
-    const PDF_DPI: u32 = 110;
-    let cached = get_cache_dir().join(format!(
-        "page-{}-{}-{}.jpg",
-        get_file_cache_key(path),
-        page_1_based,
-        PDF_DPI
-    ));
-
-    let bytes = if cached.exists() {
-        fs::read(&cached).map_err(|e| e.to_string())?
-    } else {
-        // Prefix tạm nằm cùng thư mục cache (không dùng /tmp: tránh race giữa 2
-        // invoke đồng thời và tránh symlink attack qua tên file đoán được).
-        let stem = cached.with_extension("");
-        let temp_prefix = format!("{}.{}.part", stem.display(), std::process::id());
-        let produced = PathBuf::from(format!("{}.jpg", temp_prefix));
-        let page = page_1_based.to_string();
-        let dpi = PDF_DPI.to_string();
-
-        let status = Command::new("pdftoppm")
-            .args(["-jpeg", "-r", &dpi, "-f", &page, "-l", &page, "-singlefile"])
-            .arg(path)
-            .arg(&temp_prefix)
-            .status()
-            .map_err(|e| format!("Không thể chạy pdftoppm: {}", e))?;
-
-        if !status.success() || !produced.exists() {
-            let _ = fs::remove_file(&produced);
-            return Err("Lỗi kết xuất trang PDF sang hình ảnh".to_string());
-        }
-        fs::rename(&produced, &cached).map_err(|e| e.to_string())?;
-        fs::read(&cached).map_err(|e| e.to_string())?
-    };
-
-    let b64 = BASE64.encode(&bytes);
-    let data_url = format!("data:image/jpeg;base64,{}", b64);
-
-    Ok(format!(
-        r#"<div style="text-align: center; margin: 0 auto; max-width: 100%;">
-            <img src="{}" style="max-height: 85vh; max-width: 100%; object-fit: contain; border-radius: 6px; box-shadow: 0 4px 20px rgba(0,0,0,0.4); margin: 0 auto;" />
-            <div style="font-family: monospace; font-size: 11px; opacity: 0.6; margin-top: 12px;">Trang {} / {}</div>
-        </div>"#,
-        data_url, page_1_based, total_pages
-    ))
-}
 
 #[tauri::command]
 async fn open_book_reader(path: String) -> Result<ReaderSession, String> {
@@ -1503,64 +1175,44 @@ async fn open_book_reader(path: String) -> Result<ReaderSession, String> {
 }
 
 fn open_book_reader_blocking(path: String) -> Result<ReaderSession, String> {
+    use crate::features::reader;
+
     let p = Path::new(&path);
     if !p.exists() {
         return Err(format!("Tệp không tồn tại: {}", path));
     }
-    let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
-    let filename = p.file_name().unwrap_or_default().to_string_lossy().to_string();
-    let mut title = filename.clone();
-    let mut author = "Chưa rõ tác giả".to_string();
+    let ext = p
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    let filename = p
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_string();
 
     if ext == "epub" {
-        let mut doc = EpubDoc::new(p).map_err(|e| format!("Không thể mở sách EPUB: {:?}", e))?;
-        if let Some(t) = doc.get_title() {
-            title = t;
-        }
-        if let Some(item) = doc.mdata("creator") {
-            author = item.value.clone();
-        }
-        let total_chapters = doc.get_num_chapters();
-        let mut toc = Vec::new();
-        flatten_toc(&doc, &doc.toc.clone(), &mut toc);
-
-        if toc.is_empty() {
-            for i in 0..total_chapters {
-                toc.push(ReaderTocItem {
-                    title: format!("Chương {}", i + 1),
-                    chapter_index: i,
-                });
-            }
-        }
-
-        doc.set_current_chapter(0);
-        let (raw_html, _) = doc.get_current_str().unwrap_or_else(|| (
-            "<p>Không có nội dung cho chương này.</p>".to_string(),
-            String::new(),
-        ));
-        let chapter_html = inline_epub_resources(&raw_html, &mut doc);
-
+        let book = reader::epub::open(p, &filename)?;
         Ok(ReaderSession {
             path,
             filename,
-            title,
-            author,
+            title: book.title,
+            author: book.author,
             format: ext,
-            total_chapters,
+            total_chapters: book.total_chapters,
             current_chapter: 0,
-            toc,
-            chapter_html,
+            toc: book.toc,
+            chapter_html: book.first_chapter_html,
             raw_text: None,
         })
     } else if ext == "md" {
         let content = fs::read_to_string(p).map_err(|e| e.to_string())?;
-        let doc = crate::features::reader::markdown::parse(&title, &content);
-        title = doc.title;
-
+        let doc = reader::markdown::parse(&filename, &content);
         Ok(ReaderSession {
             path,
             filename,
-            title,
+            title: doc.title,
             author: "Tài liệu Markdown".to_string(),
             format: ext,
             total_chapters: 1,
@@ -1570,101 +1222,37 @@ fn open_book_reader_blocking(path: String) -> Result<ReaderSession, String> {
             raw_text: Some(content),
         })
     } else if ext == "cbz" {
-        let file = File::open(p).map_err(|e| format!("Không thể mở file CBZ: {}", e))?;
-        let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("Lỗi đọc file nén: {}", e))?;
-        let mut image_names: Vec<String> = archive
-            .file_names()
-            .filter(|name| {
-                let lower = name.to_lowercase();
-                lower.ends_with(".jpg") || lower.ends_with(".jpeg") || lower.ends_with(".png") || lower.ends_with(".webp") || lower.ends_with(".gif")
-            })
-            .map(|s| s.to_string())
-            .collect();
-        image_names.sort();
-
-        let total_pages = image_names.len();
-        if total_pages == 0 {
-            return Err("File CBZ không chứa bất kỳ ảnh nào hợp lệ".to_string());
-        }
-
-        let mut toc = Vec::new();
-        for i in 0..total_pages {
-            toc.push(ReaderTocItem {
-                title: format!("Trang {}", i + 1),
-                chapter_index: i,
-            });
-        }
-
-        let first_name = &image_names[0];
-        let mut zfile = archive.by_name(first_name).map_err(|e| e.to_string())?;
-        let mut buf = Vec::new();
-        zfile.read_to_end(&mut buf).map_err(|e| e.to_string())?;
-        let mime = if first_name.to_lowercase().ends_with(".png") {
-            "image/png"
-        } else if first_name.to_lowercase().ends_with(".webp") {
-            "image/webp"
-        } else if first_name.to_lowercase().ends_with(".gif") {
-            "image/gif"
-        } else {
-            "image/jpeg"
-        };
-        let data_url = format!("data:{};base64,{}", mime, BASE64.encode(&buf));
-        let chapter_html = format!(
-            r#"<div style="text-align: center; margin: 0 auto; max-width: 100%;"><img src="{}" style="max-height: 85vh; max-width: 100%; object-fit: contain; border-radius: 6px; box-shadow: 0 4px 20px rgba(0,0,0,0.4); margin: 0 auto;" /></div>"#,
-            data_url
-        );
-
+        let book = reader::cbz::open(p)?;
+        let title = filename.clone();
         Ok(ReaderSession {
             path,
             filename,
             title,
             author: "Manga / Truyện tranh".to_string(),
             format: ext,
-            total_chapters: total_pages,
+            total_chapters: book.total_pages,
             current_chapter: 0,
-            toc,
-            chapter_html,
+            toc: book.toc,
+            chapter_html: book.first_page_html,
             raw_text: None,
         })
     } else if ext == "pdf" {
-        let (pdf_t, pdf_a, total_pages) = get_pdf_info(p);
-        if !pdf_t.is_empty() {
-            title = pdf_t;
-        }
-        if !pdf_a.is_empty() {
-            author = pdf_a;
-        }
-        let mut toc = Vec::new();
-        for i in 0..total_pages {
-            toc.push(ReaderTocItem {
-                title: format!("Trang {}", i + 1),
-                chapter_index: i,
-            });
-        }
-        let chapter_html = render_pdf_page_to_html(p, 1, total_pages)?;
-
+        let book = reader::pdf::open(p)?;
         Ok(ReaderSession {
             path,
             filename,
-            title,
-            author,
+            title: book.title,
+            author: book.author,
             format: ext,
-            total_chapters: total_pages,
+            total_chapters: book.total_pages,
             current_chapter: 0,
-            toc,
-            chapter_html,
+            toc: book.toc,
+            chapter_html: book.first_page_html,
             raw_text: None,
         })
     } else {
-        let content = fs::read_to_string(p).map_err(|e| e.to_string())?;
-        let paragraphs: Vec<String> = content
-            .split("\n\n")
-            .map(|para| {
-                let escaped = para.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
-                format!("<p style='margin-bottom: 1.2em;'>{}</p>", escaped.replace('\n', "<br/>"))
-            })
-            .collect();
-
+        let doc = reader::txt::open(p)?;
+        let title = filename.clone();
         Ok(ReaderSession {
             path,
             filename,
@@ -1673,12 +1261,9 @@ fn open_book_reader_blocking(path: String) -> Result<ReaderSession, String> {
             format: ext,
             total_chapters: 1,
             current_chapter: 0,
-            toc: vec![ReaderTocItem {
-                title: "Toàn bộ tài liệu".to_string(),
-                chapter_index: 0,
-            }],
-            chapter_html: paragraphs.join(""),
-            raw_text: Some(content),
+            toc: doc.toc,
+            chapter_html: doc.html,
+            raw_text: Some(doc.raw),
         })
     }
 }
@@ -1691,90 +1276,26 @@ async fn get_book_chapter(path: String, chapter_index: usize) -> Result<ReaderCh
 }
 
 fn get_book_chapter_blocking(path: String, chapter_index: usize) -> Result<ReaderChapter, String> {
+    use crate::features::reader;
+
     let p = Path::new(&path);
     if !p.exists() {
         return Err(format!("Tệp không tồn tại: {}", path));
     }
-    let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
+    let ext = p
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_lowercase();
 
     if ext == "epub" {
-        let mut doc = EpubDoc::new(p).map_err(|e| format!("Không thể mở sách EPUB: {:?}", e))?;
-        let num_chapters = doc.get_num_chapters();
-        let target_idx = if chapter_index < num_chapters {
-            chapter_index
-        } else {
-            0
-        };
-        doc.set_current_chapter(target_idx);
-
-        let (raw_html, _) = doc.get_current_str().unwrap_or_else(|| (
-            "<p>Không có nội dung cho chương này.</p>".to_string(),
-            String::new(),
-        ));
-        let clean_html = inline_epub_resources(&raw_html, &mut doc);
-
-        Ok(ReaderChapter {
-            chapter_index: target_idx,
-            title: format!("Chương {}/{}", target_idx + 1, num_chapters),
-            html: clean_html,
-        })
+        reader::epub::chapter(p, chapter_index)
     } else if ext == "cbz" {
-        let file = File::open(p).map_err(|e| format!("Không thể mở file CBZ: {}", e))?;
-        let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("Lỗi đọc file nén: {}", e))?;
-        let mut image_names: Vec<String> = archive
-            .file_names()
-            .filter(|name| {
-                let lower = name.to_lowercase();
-                lower.ends_with(".jpg") || lower.ends_with(".jpeg") || lower.ends_with(".png") || lower.ends_with(".webp") || lower.ends_with(".gif")
-            })
-            .map(|s| s.to_string())
-            .collect();
-        image_names.sort();
-
-        let target_idx = if chapter_index < image_names.len() {
-            chapter_index
-        } else {
-            0
-        };
-
-        if let Some(target_name) = image_names.get(target_idx) {
-            let mut zfile = archive.by_name(target_name).map_err(|e| e.to_string())?;
-            let mut buf = Vec::new();
-            zfile.read_to_end(&mut buf).map_err(|e| e.to_string())?;
-            let mime = if target_name.to_lowercase().ends_with(".png") {
-                "image/png"
-            } else if target_name.to_lowercase().ends_with(".webp") {
-                "image/webp"
-            } else if target_name.to_lowercase().ends_with(".gif") {
-                "image/gif"
-            } else {
-                "image/jpeg"
-            };
-            let data_url = format!("data:{};base64,{}", mime, BASE64.encode(&buf));
-            let html = format!(
-                r#"<div style="text-align: center; margin: 0 auto; max-width: 100%;"><img src="{}" style="max-height: 85vh; max-width: 100%; object-fit: contain; border-radius: 6px; box-shadow: 0 4px 20px rgba(0,0,0,0.4); margin: 0 auto;" /></div>"#,
-                data_url
-            );
-
-            Ok(ReaderChapter {
-                chapter_index: target_idx,
-                title: format!("Trang {}/{}", target_idx + 1, image_names.len()),
-                html,
-            })
-        } else {
-            Err("Không tìm thấy trang ảnh yêu cầu".to_string())
-        }
+        reader::cbz::chapter(p, chapter_index)
     } else if ext == "pdf" {
-        let (_, _, total_pages) = get_pdf_info(p);
-        let target_page = (chapter_index + 1).min(total_pages).max(1);
-        let html = render_pdf_page_to_html(p, target_page, total_pages)?;
-
-        Ok(ReaderChapter {
-            chapter_index,
-            title: format!("Trang {}/{}", target_page, total_pages),
-            html,
-        })
+        reader::pdf::chapter(p, chapter_index)
     } else {
+        // md/txt: toàn bộ tài liệu là một "chương" duy nhất.
         open_book_reader_blocking(path).map(|s| ReaderChapter {
             chapter_index: 0,
             title: s.title,
@@ -1819,6 +1340,9 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
+    use std::net::TcpStream;
+    use std::time::Duration;
 
     fn resolve_test_file(filename: &str) -> Option<String> {
         let xdg_path = get_default_data_dir().join(filename);
@@ -2035,7 +1559,7 @@ echo hello
         if let Some(cbz_path) = resolve_test_file("Sam and Lucky 1 - The Perfect Pet.cbz") {
             if let Ok(addr) = "192.168.1.15:2222".parse() {
                 if TcpStream::connect_timeout(&addr, Duration::from_millis(500)).is_ok() {
-                    let res = send_book_to_kindle_blocking(
+                    let res = sync_service::send_book(
                         "192.168.1.15".to_string(),
                         2222,
                         Some("root".to_string()),

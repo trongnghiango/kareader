@@ -1,3 +1,5 @@
-//! Feature đọc tài liệu: mỗi format một file, dùng chung `command.rs` để expose IPC.
-
+pub mod cbz;
+pub mod epub;
 pub mod markdown;
+pub mod pdf;
+pub mod txt;

@@ -6,3 +6,4 @@
 //! (`error.rs`, `state.rs`) hoặc trong chính feature sở hữu nó.
 
 pub mod reader;
+pub mod sync;
