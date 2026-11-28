@@ -22,7 +22,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { CornerHUD } from './components/CornerHUD';
 import type { EditorViewRef } from './components/EditorView';
 import { LibraryView } from './components/LibraryView';
-import { ReaderView } from './components/ReaderView';
+import { ReaderView } from './features/reader/ReaderView';
 import { SettingsModal } from './components/SettingsModal';
 import { KualInstallModal } from './components/KualInstallModal';
 import {
