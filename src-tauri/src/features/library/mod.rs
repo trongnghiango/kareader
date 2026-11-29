@@ -2,4 +2,5 @@
 
 pub mod index;
 pub mod meta;
+pub mod path_guard;
 pub mod service;

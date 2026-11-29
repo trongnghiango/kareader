@@ -262,11 +262,11 @@ fn char_send_only_accepts_files_inside_the_library() {
     std::fs::write(&inside, "x").unwrap();
     std::fs::write(&outside, "secret").unwrap();
 
-    assert!(crate::ensure_inside_library(&base, &inside.to_string_lossy()).is_ok());
-    let err = crate::ensure_inside_library(&base, &outside.to_string_lossy())
+    assert!(crate::features::library::path_guard::ensure_inside(&base, &inside.to_string_lossy()).is_ok());
+    let err = crate::features::library::path_guard::ensure_inside(&base, &outside.to_string_lossy())
         .expect_err("file ngoài thư viện phải bị chặn");
     assert!(err.contains("trong thư viện"), "{err}");
-    assert!(crate::ensure_inside_library(&base, "/khong/ton/tai.md").is_err());
+    assert!(crate::features::library::path_guard::ensure_inside(&base, "/khong/ton/tai.md").is_err());
 
     let _ = std::fs::remove_dir_all(&base);
     let _ = std::fs::remove_file(&outside);
@@ -280,11 +280,11 @@ fn char_password_falls_back_to_the_stored_secret() {
     };
 
     // Frontend gửi rỗng (nó không còn nhận được mật khẩu) -> dùng bản đã lưu.
-    assert_eq!(crate::resolve_password(Some(String::new()), &stored), "mat-khau-da-luu");
-    assert_eq!(crate::resolve_password(None, &stored), "mat-khau-da-luu");
+    assert_eq!(crate::settings::resolve_password(Some(String::new()), &stored), "mat-khau-da-luu");
+    assert_eq!(crate::settings::resolve_password(None, &stored), "mat-khau-da-luu");
     // Người dùng gõ mật khẩu mới -> dùng cái mới.
     assert_eq!(
-        crate::resolve_password(Some("moi".to_string()), &stored),
+        crate::settings::resolve_password(Some("moi".to_string()), &stored),
         "moi"
     );
 }

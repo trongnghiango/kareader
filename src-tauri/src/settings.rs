@@ -212,6 +212,15 @@ fn restrict_permissions(path: &std::path::Path) {
 #[cfg(not(unix))]
 fn restrict_permissions(_path: &std::path::Path) {}
 
+/// Mật khẩu do frontend gửi lên thường rỗng (nó không được nhận mật khẩu nữa);
+/// khi đó dùng mật khẩu đã lưu.
+pub fn resolve_password(incoming: Option<String>, stored: &AppSettings) -> String {
+    match incoming {
+        Some(p) if !p.trim().is_empty() => p,
+        _ => stored.kindle_password.clone(),
+    }
+}
+
 fn timestamp() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
