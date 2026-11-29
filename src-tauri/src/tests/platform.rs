@@ -250,3 +250,41 @@ fn bench_reader_session_cache() {
         assert_eq!(a.html, b.html, "cache không được đổi nội dung trang");
     }
 }
+
+#[test]
+fn char_send_only_accepts_files_inside_the_library() {
+    // Finding S3 của audit: command này từng nhận path bất kỳ từ JS, nên một
+    // script trong webview có thể đẩy ~/.ssh/id_ed25519 lên host lạ.
+    let base = std::env::temp_dir().join(format!("kareader_lib_{}", std::process::id()));
+    let outside = std::env::temp_dir().join(format!("kareader_outside_{}.txt", std::process::id()));
+    let _ = std::fs::create_dir_all(&base);
+    let inside = base.join("book.md");
+    std::fs::write(&inside, "x").unwrap();
+    std::fs::write(&outside, "secret").unwrap();
+
+    assert!(crate::ensure_inside_library(&base, &inside.to_string_lossy()).is_ok());
+    let err = crate::ensure_inside_library(&base, &outside.to_string_lossy())
+        .expect_err("file ngoài thư viện phải bị chặn");
+    assert!(err.contains("trong thư viện"), "{err}");
+    assert!(crate::ensure_inside_library(&base, "/khong/ton/tai.md").is_err());
+
+    let _ = std::fs::remove_dir_all(&base);
+    let _ = std::fs::remove_file(&outside);
+}
+
+#[test]
+fn char_password_falls_back_to_the_stored_secret() {
+    let stored = crate::AppSettings {
+        kindle_password: "mat-khau-da-luu".to_string(),
+        ..Default::default()
+    };
+
+    // Frontend gửi rỗng (nó không còn nhận được mật khẩu) -> dùng bản đã lưu.
+    assert_eq!(crate::resolve_password(Some(String::new()), &stored), "mat-khau-da-luu");
+    assert_eq!(crate::resolve_password(None, &stored), "mat-khau-da-luu");
+    // Người dùng gõ mật khẩu mới -> dùng cái mới.
+    assert_eq!(
+        crate::resolve_password(Some("moi".to_string()), &stored),
+        "moi"
+    );
+}

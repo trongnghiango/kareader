@@ -71,10 +71,32 @@ pub fn load() -> AppSettings {
         legacy_omawrite_config().and_then(|p| read_config(&p))
     };
 
-    let settings = normalize(loaded.unwrap_or_default());
+    // Bản cũ để mật khẩu trong config.json với quyền 0644. Siết quyền lại, và
+    // nếu config còn mật khẩu thì chuyển nó sang secrets.json (chạy một lần).
+    for name in ["config.json", "settings.json", "secrets.json"] {
+        let p = dir.join(name);
+        if p.exists() {
+            restrict_permissions(&p);
+        }
+    }
+
+    let mut settings = normalize(loaded.unwrap_or_default());
+
+    // Mật khẩu nằm ở file riêng, không ở config.json.
+    if let Ok(raw) = fs::read_to_string(dir.join("secrets.json")) {
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) {
+            if let Some(pw) = value.get("kindle_password").and_then(|v| v.as_str()) {
+                settings.kindle_password = pw.to_string();
+            }
+        }
+    }
 
     // Chỉ ghi khi chưa có file nào (lần chạy đầu) để lần sau đọc được.
     if !config_json.exists() && !settings_json.exists() {
+        let _ = save(&settings);
+    } else if !settings.kindle_password.is_empty() && !dir.join("secrets.json").exists() {
+        // Migration: mật khẩu còn nằm trong config.json -> tách ra file riêng.
+        eprintln!("[settings] chuyển mật khẩu SSH sang secrets.json (0600)");
         let _ = save(&settings);
     }
 
@@ -88,11 +110,30 @@ pub fn save(settings: &AppSettings) -> Result<String, String> {
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let _ = fs::create_dir_all(&settings.local_library_dir);
 
-    let json = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
+    // Mật khẩu SSH KHÔNG nằm trong config.json: nó được ghi riêng vào
+    // secrets.json (0600) để không bị lộ khi ai đó xem/chia sẻ/backup config.
+    let mut config_view = settings.clone();
+    let password = config_view.kindle_password.clone();
+    config_view.kindle_password.clear();
 
-    fs::write(dir.join("config.json"), &json).map_err(|e| e.to_string())?;
+    let json = serde_json::to_string_pretty(&config_view).map_err(|e| e.to_string())?;
+
+    let config_path = dir.join("config.json");
+    fs::write(&config_path, &json).map_err(|e| e.to_string())?;
+    restrict_permissions(&config_path);
     // Giữ settings.json cho bản cũ / script bên ngoài đang đọc.
-    let _ = fs::write(dir.join("settings.json"), &json);
+    let settings_path = dir.join("settings.json");
+    let _ = fs::write(&settings_path, &json);
+    restrict_permissions(&settings_path);
+
+    // Chỉ ghi đè khi có mật khẩu mới. Frontend không còn nhận được mật khẩu
+    // (load_settings trả về chuỗi rỗng), nên gửi rỗng nghĩa là "giữ nguyên".
+    if !password.trim().is_empty() {
+        let secret_path = dir.join("secrets.json");
+        let secret = serde_json::json!({ "kindle_password": password });
+        let _ = fs::write(&secret_path, secret.to_string());
+        restrict_permissions(&secret_path);
+    }
 
     Ok("Cấu hình Kareader đã được lưu thành công".to_string())
 }
@@ -157,6 +198,20 @@ fn seed_legacy_library(data_dir: &std::path::Path) {
     }
 }
 
+/// Chỉ chủ sở hữu đọc được file cấu hình (mặc định umask có thể để 0644).
+#[cfg(unix)]
+fn restrict_permissions(path: &std::path::Path) {
+    use std::os::unix::fs::PermissionsExt;
+    // Log thay vì bỏ qua im lặng: quyền file là thứ người dùng cần biết khi sai
+    // (filesystem chỉ đọc, home được mount lạ, chạy trong sandbox...).
+    if let Err(e) = fs::set_permissions(path, fs::Permissions::from_mode(0o600)) {
+        eprintln!("[settings] không đặt được quyền 0600 cho {}: {e}", path.display());
+    }
+}
+
+#[cfg(not(unix))]
+fn restrict_permissions(_path: &std::path::Path) {}
+
 fn timestamp() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -167,6 +222,17 @@ fn timestamp() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn config_files_end_up_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = std::env::temp_dir().join(format!("kareader_perm_{}.json", std::process::id()));
+        fs::write(&path, "{}").expect("ghi fixture");
+        restrict_permissions(&path);
+        let mode = fs::metadata(&path).expect("stat").permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "quyền phải là 0600, thực tế {mode:o}");
+        let _ = fs::remove_file(path);
+    }
 
     #[test]
     fn normalize_fills_empty_fields() {

@@ -47,6 +47,8 @@ pub enum ConnectFail {
     InvalidAddress(AddrParseError),
     Unreachable(std::io::Error),
     Handshake(ssh2::Error),
+    /// Host key khác lần đầu thấy host này — có thể bị chen giữa.
+    HostKeyChanged(String),
 }
 
 pub fn connect(ip: &str, port: u16, timeouts: Timeouts) -> Result<Session, ConnectFail> {
@@ -68,6 +70,24 @@ pub fn connect(ip: &str, port: u16, timeouts: Timeouts) -> Result<Session, Conne
     sess.set_tcp_stream(socket);
     sess.set_timeout(timeouts.session_ms);
     sess.handshake().map_err(ConnectFail::Handshake)?;
+
+    // TOFU: lần đầu ghi nhớ host key, lần sau bắt buộc khớp trước khi gửi mật khẩu.
+    if let Some((key, _)) = sess.host_key() {
+        let key = key.to_vec();
+        let mut store = super::known_hosts::load();
+        match super::known_hosts::verify_or_trust(&mut store, &addr, &key) {
+            Ok(true) => {
+                eprintln!("[ssh] lần đầu thấy {addr}, đã ghi nhớ host key");
+                super::known_hosts::save(&store);
+            }
+            Ok(false) => {}
+            Err(message) => return Err(ConnectFail::HostKeyChanged(message)),
+        }
+    } else {
+        return Err(ConnectFail::HostKeyChanged(format!(
+            "Máy chủ {addr} không gửi host key"
+        )));
+    }
 
     Ok(sess)
 }

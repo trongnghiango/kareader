@@ -20,6 +20,7 @@ pub fn test_connection(
         ConnectFail::InvalidAddress(d) => format!("Địa chỉ IP không hợp lệ: {}", d),
         ConnectFail::Unreachable(d) => format!("Không thể kết nối tới KOReader tại {}: {}", addr, d),
         ConnectFail::Handshake(d) => format!("SSH Handshake thất bại: {}", d),
+        ConnectFail::HostKeyChanged(m) => m,
     })?;
 
     let username = user.unwrap_or_else(|| "root".to_string());
@@ -59,6 +60,7 @@ pub fn send_book(
             addr, d
         ),
         ConnectFail::Handshake(d) => format!("SSH handshake thất bại: {}", d),
+        ConnectFail::HostKeyChanged(m) => m,
     })?;
 
     let username = user.unwrap_or_else(|| "root".to_string());

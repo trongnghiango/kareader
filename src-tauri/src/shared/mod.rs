@@ -3,5 +3,6 @@
 
 pub mod cache;
 pub mod html;
+pub mod known_hosts;
 pub mod pdf;
 pub mod sftp;

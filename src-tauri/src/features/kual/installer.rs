@@ -51,6 +51,7 @@ pub fn install(
                 addr, d
             ),
             sftp_ops::ConnectFail::Handshake(d) => format!("SSH handshake thất bại: {}", d),
+            sftp_ops::ConnectFail::HostKeyChanged(m) => m,
         })?;
 
     let username = user.unwrap_or_else(|| "root".to_string());

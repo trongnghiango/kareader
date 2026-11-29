@@ -26,7 +26,11 @@ fn load_omarchy_theme() -> OmarchyTheme {
 
 #[tauri::command]
 fn load_settings(state: tauri::State<'_, AppState>) -> AppSettings {
-    state.settings()
+    // Frontend không bao giờ nhận mật khẩu: nó chỉ cần biết "đã cấu hình chưa"
+    // qua độ dài chuỗi. Command nào cần mật khẩu thì đọc từ State.
+    let mut settings = state.settings();
+    settings.kindle_password.clear();
+    settings
 }
 
 #[tauri::command]
@@ -41,15 +45,42 @@ fn save_settings(
 }
 
 
+/// Chỉ cho phép gửi file nằm trong thư viện: chặn việc lợi dụng command này để
+/// đẩy file bất kỳ (vd `~/.ssh/id_ed25519`) lên một host do JS chỉ định.
+fn ensure_inside_library(library_dir: &Path, path: &str) -> Result<(), String> {
+    let base = library_dir
+        .canonicalize()
+        .map_err(|e| format!("Thư mục thư viện không dùng được: {}", e))?;
+    let target = Path::new(path)
+        .canonicalize()
+        .map_err(|_| format!("File không tồn tại: {}", path))?;
+    if target.starts_with(&base) {
+        Ok(())
+    } else {
+        Err("Chỉ được gửi file nằm trong thư viện sách".to_string())
+    }
+}
+
+/// Mật khẩu do frontend gửi lên thường rỗng (nó không được nhận mật khẩu nữa);
+/// khi đó dùng mật khẩu đã lưu trong State.
+fn resolve_password(incoming: Option<String>, stored: &AppSettings) -> String {
+    match incoming {
+        Some(p) if !p.trim().is_empty() => p,
+        _ => stored.kindle_password.clone(),
+    }
+}
+
 #[tauri::command]
 async fn test_kindle_connection(
+    state: tauri::State<'_, AppState>,
     ip: String,
     port: u16,
     user: Option<String>,
     password: Option<String>,
 ) -> Result<String, String> {
+    let password = resolve_password(password, &state.settings());
     tauri::async_runtime::spawn_blocking(move || {
-        sync_service::test_connection(ip, port, user, password)
+        sync_service::test_connection(ip, port, user, Some(password))
     })
     .await
     .map_err(|e| format!("Lỗi tác vụ nền: {}", e))?
@@ -59,6 +90,7 @@ async fn test_kindle_connection(
 
 #[tauri::command]
 async fn send_book_to_kindle(
+    state: tauri::State<'_, AppState>,
     ip: String,
     port: u16,
     user: Option<String>,
@@ -66,8 +98,12 @@ async fn send_book_to_kindle(
     remote_dir: String,
     local_path: String,
 ) -> Result<TransferResult, String> {
+    let settings = state.settings();
+    ensure_inside_library(Path::new(&settings.local_library_dir), &local_path)?;
+    let password = resolve_password(password, &settings);
+
     tauri::async_runtime::spawn_blocking(move || {
-        sync_service::send_book(ip, port, user, password, remote_dir, local_path)
+        sync_service::send_book(ip, port, user, Some(password), remote_dir, local_path)
     })
     .await
     .map_err(|e| format!("Lỗi tác vụ nền: {}", e))?
@@ -92,7 +128,9 @@ async fn send_markdown_to_kindle(
     content: String,
     as_epub: bool,
 ) -> Result<TransferResult, String> {
-    let library_dir = PathBuf::from(&state.settings().local_library_dir);
+    let settings = state.settings();
+    let library_dir = PathBuf::from(&settings.local_library_dir);
+    let password = resolve_password(password, &settings);
 
     tauri::async_runtime::spawn_blocking(move || {
         // Command là nơi duy nhất nối 2 feature: documents chuẩn bị file, sync
@@ -105,7 +143,7 @@ async fn send_markdown_to_kindle(
             ip,
             port,
             user,
-            password,
+            Some(password),
             remote_dir,
             local_path.to_string_lossy().to_string(),
         )
