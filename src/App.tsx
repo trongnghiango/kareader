@@ -216,7 +216,7 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col h-screen w-screen overflow-hidden bg-[#111c18] text-[#C1C497] relative select-none">
+    <div className="flex flex-col h-screen w-screen overflow-hidden bg-bg text-fg relative select-none">
       {/* 4-Corner HUD: Absolute Minimalist Omarchy Experience */}
       {currentTab !== 'reader' && (
         <CornerHUD
@@ -264,7 +264,7 @@ export const App: React.FC = () => {
           />
         ) : currentTab === 'editor' ? (
           <Suspense
-            fallback={<div className="w-full h-full bg-[#111c18]" aria-busy="true" />}
+            fallback={<div className="w-full h-full bg-bg" aria-busy="true" />}
           >
             <EditorView
               key={doc.currentDoc.path || doc.currentDoc.filename}
@@ -315,14 +315,14 @@ export const App: React.FC = () => {
 
       {/* Drag and Drop Overlay */}
       {isDragging && (
-        <div className="fixed inset-0 z-50 bg-[#0c1512]/90  border-4 border-dashed border-[#509475] flex flex-col items-center justify-center p-8 pointer-events-none animate-in fade-in duration-150">
-          <div className="w-20 h-20 rounded-2xl bg-[#509475]/20 flex items-center justify-center text-[#509475] mb-4">
+        <div className="fixed inset-0 z-50 bg-bg-dark/90  border-4 border-dashed border-accent flex flex-col items-center justify-center p-8 pointer-events-none animate-in fade-in duration-150">
+          <div className="w-20 h-20 rounded-2xl bg-accent/20 flex items-center justify-center text-accent mb-4">
             <Upload className="w-10 h-10 animate-bounce" />
           </div>
-          <h3 className="text-xl font-bold text-[#F7E8B2] mb-2 font-mono">
+          <h3 className="text-xl font-bold text-fg-strong mb-2 font-mono">
             Thả file để nạp vào Thư viện sách
           </h3>
-          <p className="text-sm text-[#81B8A8] font-mono">
+          <p className="text-sm text-fg-dim font-mono">
             Hỗ trợ: .epub, .pdf, .md, .txt, .cbz, KUAL (.zip)
           </p>
         </div>
@@ -330,16 +330,16 @@ export const App: React.FC = () => {
 
       {/* Toast Notification */}
       {toast && (
-        <div className="fixed bottom-14 right-6 z-50 flex items-center gap-3 px-4 py-3 rounded-xl bg-[#0c1512] border border-[#509475] shadow-2xl text-xs font-mono animate-in slide-in-from-bottom duration-200">
+        <div className="fixed bottom-14 right-6 z-50 flex items-center gap-3 px-4 py-3 rounded-xl bg-bg-dark border border-accent shadow-2xl text-xs font-mono animate-in slide-in-from-bottom duration-200">
           {toast.type === 'success' ? (
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           ) : (
             <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
           )}
-          <span className="text-[#F7E8B2]">{toast.msg}</span>
+          <span className="text-fg-strong">{toast.msg}</span>
           <button
             onClick={() => setToast(null)}
-            className="text-[#53685B] hover:text-[#C1C497] ml-2 cursor-pointer"
+            className="text-muted hover:text-fg ml-2 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>

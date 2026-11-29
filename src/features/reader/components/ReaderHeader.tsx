@@ -156,7 +156,7 @@ export const ReaderHeader: React.FC<ReaderHeaderProps> = ({
                     <div className="grid grid-cols-4 gap-1.5">
                       {(
                         [
-                          { id: 'omarchy', label: 'Omarchy', bg: 'bg-[#111c18]', text: 'text-[#C1C497]' },
+                          { id: 'omarchy', label: 'Omarchy', bg: 'bg-bg', text: 'text-fg' },
                           { id: 'sepia', label: 'Sepia', bg: 'bg-[#fbf0d9]', text: 'text-[#433422]' },
                           { id: 'black', label: 'OLED', bg: 'bg-[#000000]', text: 'text-[#ffffff]' },
                           { id: 'light', label: 'Sáng', bg: 'bg-[#ffffff]', text: 'text-[#222222]' },
@@ -266,7 +266,7 @@ export const ReaderHeader: React.FC<ReaderHeaderProps> = ({
             <button
               onClick={onSync}
               disabled={syncing}
-              className={`p-2 rounded-lg bg-[#509475] hover:bg-[#63b07a] text-[#0c1512] font-semibold text-xs font-mono transition-all cursor-pointer shadow-sm active:scale-95`}
+              className={`p-2 rounded-lg bg-accent hover:bg-accent-hover text-bg-dark font-semibold text-xs font-mono transition-all cursor-pointer shadow-sm active:scale-95`}
               title="Bắn trực tiếp sang KOReader qua Wi-Fi SFTP"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />

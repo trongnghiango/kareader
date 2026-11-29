@@ -172,7 +172,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       {/* Reading Progress Bar (Top) */}
       <div className="h-0.5 w-full bg-black/10 shrink-0 relative overflow-hidden">
         <div
-          className="h-full bg-[#509475] transition-all duration-150"
+          className="h-full bg-accent transition-all duration-150"
           style={{ width: `${scrollProgress}%` }}
         />
       </div>
@@ -216,7 +216,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           >
             {loadingChapter ? (
               <div className="py-20 flex flex-col items-center justify-center opacity-60 font-mono text-xs gap-3">
-                <RefreshCw className="w-6 h-6 animate-spin text-[#509475]" />
+                <RefreshCw className="w-6 h-6 animate-spin text-accent" />
                 <span>Đang tải nội dung...</span>
               </div>
             ) : (

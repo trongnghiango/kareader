@@ -43,10 +43,10 @@ export const TopLeftMenu: React.FC<TopLeftMenuProps> = ({
 
         {/* Top-Left Dropdown Menu */}
         {active && (
-          <div className="absolute top-11 left-0 w-64 rounded-2xl bg-[#0c1512]/95 border border-[#509475]/40 shadow-2xl  p-2.5 animate-in fade-in zoom-in-95 duration-150 text-xs font-mono">
-            <div className="px-2 py-1.5 text-[10px] uppercase font-bold text-[#509475] tracking-wider border-b border-[#509475]/20 mb-1 flex items-center justify-between">
+          <div className="absolute top-11 left-0 w-64 rounded-2xl bg-bg-dark/95 border border-accent/40 shadow-2xl  p-2.5 animate-in fade-in zoom-in-95 duration-150 text-xs font-mono">
+            <div className="px-2 py-1.5 text-[10px] uppercase font-bold text-accent tracking-wider border-b border-accent/20 mb-1 flex items-center justify-between">
               <span>Điều hướng</span>
-              <span className="text-[#53685B] lowercase">{currentTab}</span>
+              <span className="text-muted lowercase">{currentTab}</span>
             </div>
 
             {/* Mode: Editor */}
@@ -57,8 +57,8 @@ export const TopLeftMenu: React.FC<TopLeftMenuProps> = ({
               }}
               className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl transition-all cursor-pointer ${
                 currentTab === 'editor'
-                  ? 'bg-[#509475] text-[#0c1512] font-semibold'
-                  : 'text-[#C1C497] hover:bg-[#509475]/15 hover:text-[#F7E8B2]'
+                  ? 'bg-accent text-bg-dark font-semibold'
+                  : 'text-fg hover:bg-accent/15 hover:text-fg-strong'
               }`}
             >
               <Edit3 className="w-3.5 h-3.5 shrink-0" />
@@ -77,8 +77,8 @@ export const TopLeftMenu: React.FC<TopLeftMenuProps> = ({
                 }}
                 className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl transition-all cursor-pointer mt-1 ${
                   currentTab === 'reader'
-                    ? 'bg-[#509475] text-[#0c1512] font-semibold'
-                    : 'text-[#C1C497] hover:bg-[#509475]/15 hover:text-[#F7E8B2]'
+                    ? 'bg-accent text-bg-dark font-semibold'
+                    : 'text-fg hover:bg-accent/15 hover:text-fg-strong'
                 }`}
               >
                 <BookOpen className="w-3.5 h-3.5 shrink-0" />
@@ -97,8 +97,8 @@ export const TopLeftMenu: React.FC<TopLeftMenuProps> = ({
               }}
               className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl transition-all cursor-pointer mt-1 ${
                 currentTab === 'local'
-                  ? 'bg-[#509475] text-[#0c1512] font-semibold'
-                  : 'text-[#C1C497] hover:bg-[#509475]/15 hover:text-[#F7E8B2]'
+                  ? 'bg-accent text-bg-dark font-semibold'
+                  : 'text-fg hover:bg-accent/15 hover:text-fg-strong'
               }`}
             >
               <Monitor className="w-3.5 h-3.5 shrink-0" />
@@ -116,8 +116,8 @@ export const TopLeftMenu: React.FC<TopLeftMenuProps> = ({
               }}
               className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl transition-all cursor-pointer mt-1 ${
                 currentTab === 'kindle'
-                  ? 'bg-[#509475] text-[#0c1512] font-semibold'
-                  : 'text-[#C1C497] hover:bg-[#509475]/15 hover:text-[#F7E8B2]'
+                  ? 'bg-accent text-bg-dark font-semibold'
+                  : 'text-fg hover:bg-accent/15 hover:text-fg-strong'
               }`}
             >
               <Tablet className="w-3.5 h-3.5 shrink-0" />
@@ -127,7 +127,7 @@ export const TopLeftMenu: React.FC<TopLeftMenuProps> = ({
               </div>
             </button>
 
-            <div className="my-1.5 border-t border-[#509475]/20" />
+            <div className="my-1.5 border-t border-accent/20" />
 
             {/* Actions: New Doc */}
             <button
@@ -135,7 +135,7 @@ export const TopLeftMenu: React.FC<TopLeftMenuProps> = ({
                 onNewDoc();
                 onToggle();
               }}
-              className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[#81B8A8] hover:text-[#F7E8B2] hover:bg-[#509475]/15 transition-all cursor-pointer"
+              className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-fg-dim hover:text-fg-strong hover:bg-accent/15 transition-all cursor-pointer"
             >
               <FilePlus className="w-3.5 h-3.5 shrink-0" />
               <span>Ghi chép mới</span>
@@ -147,7 +147,7 @@ export const TopLeftMenu: React.FC<TopLeftMenuProps> = ({
                 onOpenFile();
                 onToggle();
               }}
-              className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[#81B8A8] hover:text-[#F7E8B2] hover:bg-[#509475]/15 transition-all cursor-pointer mt-0.5"
+              className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-fg-dim hover:text-fg-strong hover:bg-accent/15 transition-all cursor-pointer mt-0.5"
             >
               <FileUp className="w-3.5 h-3.5 shrink-0" />
               <span>Mở tệp trên máy...</span>
@@ -159,7 +159,7 @@ export const TopLeftMenu: React.FC<TopLeftMenuProps> = ({
                 onImportFile();
                 onToggle();
               }}
-              className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[#81B8A8] hover:text-[#F7E8B2] hover:bg-[#509475]/15 transition-all cursor-pointer mt-0.5"
+              className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-fg-dim hover:text-fg-strong hover:bg-accent/15 transition-all cursor-pointer mt-0.5"
             >
               <FolderOpen className="w-3.5 h-3.5 shrink-0" />
               <span>Nạp sách vào Thư viện...</span>

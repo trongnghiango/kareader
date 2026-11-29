@@ -1,5 +1,24 @@
 @import "tailwindcss";
 
+/*
+ * Token màu cho Tailwind, trỏ vào CSS variable để theme Omarchy đổi được.
+ *
+ * Trước đây component hardcode `bg-[#0c1512]` (413 chỗ), nên `applyTheme` chỉ
+ * đổi được màu `body` còn toàn bộ panel/nút giữ màu cũ. Giờ utility dùng
+ * `bg-bg-dark`, `text-fg`, `border-accent/30`... và đi theo theme.
+ */
+@theme {
+  --color-bg: var(--bg);
+  --color-bg-dark: var(--bg-dark);
+  --color-bg-lighter: var(--bg-lighter);
+  --color-fg: var(--fg);
+  --color-fg-strong: var(--fg-strong);
+  --color-fg-dim: var(--fg-dim);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-muted: var(--muted);
+}
+
 :root {
   --bg: #111c18;
   --bg-dark: #0c1512;
@@ -8,6 +27,14 @@
   --accent: #509475;
   --muted: #53685B;
   --border: rgba(80, 148, 117, 0.25);
+
+  /*
+   * Ba tông suy ra từ bảng màu Omarchy (nó chỉ cấp 6 màu gốc). Dùng color-mix
+   * để khi theme đổi thì các tông này đổi theo, thay vì cố định.
+   */
+  --fg-strong: color-mix(in oklab, var(--fg) 72%, #fff);
+  --fg-dim: color-mix(in oklab, var(--fg) 45%, var(--accent));
+  --accent-hover: color-mix(in oklab, var(--accent) 78%, #fff);
 }
 
 body {

@@ -32,7 +32,7 @@ export const EditorView: React.FC<EditorViewProps> = React.memo(({
 }) => {
   return (
     <div
-      className="w-full h-full bg-[#111c18] overflow-hidden flex justify-center relative select-text box-border"
+      className="w-full h-full bg-bg overflow-hidden flex justify-center relative select-text box-border"
     >
       {/* Centered Zen Writing Column: 780-800px standard without scrollbars */}
       <div className="w-full max-w-[800px] h-full px-8 pt-16 pb-20 flex flex-col box-border">

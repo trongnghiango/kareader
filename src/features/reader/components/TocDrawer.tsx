@@ -29,7 +29,7 @@ export const TocDrawer: React.FC<TocDrawerProps> = ({
           >
             <div className="h-12 px-4 border-b flex items-center justify-between opacity-80 font-mono text-xs">
               <span className="font-semibold flex items-center gap-2">
-                <BookOpen className="w-4 h-4 text-[#509475]" />
+                <BookOpen className="w-4 h-4 text-accent" />
                 Mục lục ({toc.length})
               </span>
               <button
@@ -53,7 +53,7 @@ export const TocDrawer: React.FC<TocDrawerProps> = ({
                     }}
                     className={`w-full text-left px-3 py-2 rounded-lg transition-all truncate cursor-pointer ${
                       isSelected
-                        ? 'bg-[#509475] text-[#0c1512] font-semibold shadow-sm'
+                        ? 'bg-accent text-bg-dark font-semibold shadow-sm'
                         : 'opacity-70 hover:opacity-100 hover:bg-black/10'
                     }`}
                   >

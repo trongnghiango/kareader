@@ -35,7 +35,7 @@ export const ReaderCss: React.FC = () => (
           border-radius: 8px;\
         }\
         .omawrite-reader-content blockquote {\
-          border-left: 3px solid #509475;\
+          border-left: 3px solid var(--accent);\
           padding-left: 1.2em;\
           margin: 1.5em 0;\
           font-style: italic;\

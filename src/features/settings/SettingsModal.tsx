@@ -63,16 +63,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70  p-4">
-      <div className="w-full max-w-md rounded-xl bg-[#0c1512] border border-[#509475]/50 shadow-2xl p-6 text-[#C1C497]">
+      <div className="w-full max-w-md rounded-xl bg-bg-dark border border-accent/50 shadow-2xl p-6 text-fg">
         {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-[#509475]/20">
+        <div className="flex items-center justify-between pb-4 border-b border-accent/20">
           <div className="flex items-center gap-2">
-            <Wifi className="w-5 h-5 text-[#509475]" />
-            <h2 className="text-base font-semibold text-[#F7E8B2]">Cấu hình KOReader & Sách</h2>
+            <Wifi className="w-5 h-5 text-accent" />
+            <h2 className="text-base font-semibold text-fg-strong">Cấu hình KOReader & Sách</h2>
           </div>
           <button
             onClick={onClose}
-            className="p-1 rounded-md text-[#53685B] hover:text-[#C1C497] hover:bg-[#509475]/10"
+            className="p-1 rounded-md text-muted hover:text-fg hover:bg-accent/10"
           >
             <X className="w-4 h-4" />
           </button>
@@ -81,7 +81,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <form onSubmit={handleSave} className="mt-4 space-y-4">
           {/* Kindle IP */}
           <div>
-            <label className="block text-xs font-medium text-[#81B8A8] mb-1">
+            <label className="block text-xs font-medium text-fg-dim mb-1">
               Địa chỉ IP của Kindle (KOReader Wi-Fi)
             </label>
             <input
@@ -89,10 +89,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               value={form.kindle_ip}
               onChange={(e) => setForm({ ...form, kindle_ip: e.target.value })}
               placeholder="e.g. 192.168.1.15"
-              className="w-full px-3 py-2 rounded-lg bg-[#111c18] border border-[#509475]/30 text-sm text-[#F7E8B2] focus:outline-none focus:border-[#509475] font-mono"
+              className="w-full px-3 py-2 rounded-lg bg-bg border border-accent/30 text-sm text-fg-strong focus:outline-none focus:border-accent font-mono"
               required
             />
-            <p className="text-[10px] text-[#53685B] mt-1">
+            <p className="text-[10px] text-muted mt-1">
               Xem IP trên Kindle trong KOReader: Menu trên &gt; Network &gt; SSH Server.
             </p>
           </div>
@@ -100,19 +100,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {/* Port and User */}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-[#81B8A8] mb-1">
+              <label className="block text-xs font-medium text-fg-dim mb-1">
                 Port SSH (KOReader)
               </label>
               <input
                 type="number"
                 value={form.kindle_port}
                 onChange={(e) => setForm({ ...form, kindle_port: parseInt(e.target.value) || 2222 })}
-                className="w-full px-3 py-2 rounded-lg bg-[#111c18] border border-[#509475]/30 text-sm text-[#F7E8B2] focus:outline-none focus:border-[#509475] font-mono"
+                className="w-full px-3 py-2 rounded-lg bg-bg border border-accent/30 text-sm text-fg-strong focus:outline-none focus:border-accent font-mono"
                 required
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-[#81B8A8] mb-1">
+              <label className="block text-xs font-medium text-fg-dim mb-1">
                 Username SSH
               </label>
               <input
@@ -120,14 +120,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 value={form.kindle_user}
                 onChange={(e) => setForm({ ...form, kindle_user: e.target.value })}
                 placeholder="root"
-                className="w-full px-3 py-2 rounded-lg bg-[#111c18] border border-[#509475]/30 text-sm text-[#F7E8B2] focus:outline-none focus:border-[#509475] font-mono"
+                className="w-full px-3 py-2 rounded-lg bg-bg border border-accent/30 text-sm text-fg-strong focus:outline-none focus:border-accent font-mono"
               />
             </div>
           </div>
 
           {/* Password (Optional) */}
           <div>
-            <label className="block text-xs font-medium text-[#81B8A8] mb-1">
+            <label className="block text-xs font-medium text-fg-dim mb-1">
               Mật khẩu SSH (Để trống nếu không đặt mật khẩu)
             </label>
             <input
@@ -135,13 +135,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               value={form.kindle_password || ''}
               onChange={(e) => setForm({ ...form, kindle_password: e.target.value })}
               placeholder="Mặc định KOReader không có mật khẩu"
-              className="w-full px-3 py-2 rounded-lg bg-[#111c18] border border-[#509475]/30 text-sm text-[#F7E8B2] focus:outline-none focus:border-[#509475] font-mono"
+              className="w-full px-3 py-2 rounded-lg bg-bg border border-accent/30 text-sm text-fg-strong focus:outline-none focus:border-accent font-mono"
             />
           </div>
 
           {/* Remote Directory */}
           <div>
-            <label className="block text-xs font-medium text-[#81B8A8] mb-1">
+            <label className="block text-xs font-medium text-fg-dim mb-1">
               Thư mục lưu sách trên Kindle
             </label>
             <input
@@ -149,21 +149,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               value={form.remote_books_dir}
               onChange={(e) => setForm({ ...form, remote_books_dir: e.target.value })}
               placeholder="/mnt/us/documents/Books"
-              className="w-full px-3 py-2 rounded-lg bg-[#111c18] border border-[#509475]/30 text-sm text-[#F7E8B2] focus:outline-none focus:border-[#509475] font-mono"
+              className="w-full px-3 py-2 rounded-lg bg-bg border border-accent/30 text-sm text-fg-strong focus:outline-none focus:border-accent font-mono"
               required
             />
           </div>
 
           {/* Local Library Directory */}
           <div>
-            <label className="block text-xs font-medium text-[#81B8A8] mb-1">
+            <label className="block text-xs font-medium text-fg-dim mb-1">
               Thư mục sách trên máy tính
             </label>
             <input
               type="text"
               value={form.local_library_dir}
               onChange={(e) => setForm({ ...form, local_library_dir: e.target.value })}
-              className="w-full px-3 py-2 rounded-lg bg-[#111c18] border border-[#509475]/30 text-sm text-[#F7E8B2] focus:outline-none focus:border-[#509475] font-mono"
+              className="w-full px-3 py-2 rounded-lg bg-bg border border-accent/30 text-sm text-fg-strong focus:outline-none focus:border-accent font-mono"
               required
             />
           </div>
@@ -174,7 +174,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               type="button"
               onClick={handleTest}
               disabled={testing}
-              className="w-full py-2 px-3 rounded-lg bg-[#111c18] border border-[#509475]/50 text-xs text-[#81B8A8] hover:text-[#F7E8B2] hover:bg-[#509475]/20 flex items-center justify-center gap-2 transition-all cursor-pointer"
+              className="w-full py-2 px-3 rounded-lg bg-bg border border-accent/50 text-xs text-fg-dim hover:text-fg-strong hover:bg-accent/20 flex items-center justify-center gap-2 transition-all cursor-pointer"
             >
               <Wifi className="w-3.5 h-3.5" />
               <span>{testing ? 'Đang kiểm tra kết nối KOReader...' : 'Kiểm tra kết nối KOReader (Port 2222)'}</span>
@@ -199,18 +199,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           {/* Actions */}
-          <div className="flex justify-end gap-2 pt-3 border-t border-[#509475]/20">
+          <div className="flex justify-end gap-2 pt-3 border-t border-accent/20">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-lg text-xs text-[#81B8A8] hover:bg-[#509475]/10 cursor-pointer"
+              className="px-4 py-2 rounded-lg text-xs text-fg-dim hover:bg-accent/10 cursor-pointer"
             >
               Hủy
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="flex items-center gap-2 px-4 py-2 rounded-lg bg-[#509475] text-[#0c1512] font-semibold text-xs hover:bg-[#63b07a] transition-all cursor-pointer"
+              className="flex items-center gap-2 px-4 py-2 rounded-lg bg-accent text-bg-dark font-semibold text-xs hover:bg-accent-hover transition-all cursor-pointer"
             >
               <Save className="w-3.5 h-3.5" />
               <span>{saving ? 'Đang lưu...' : 'Lưu cấu hình'}</span>
