@@ -1,98 +1,143 @@
-# Handoff: Tích Hợp Tính Năng Cài Đặt Không Dây KUAL Extension (.zip) Vào Kareader (omawrite-reader)
+# Handoff: Kareader — after the feature-first refactor + security hardening
 
 ## Focus
-Đặc tả thiết kế kiến trúc và giải pháp tích hợp liền mạch (seamless integration) tính năng **"Cài đặt KUAL Extension từ file ZIP qua Wi-Fi sang Kindle PW3"** vào ứng dụng Desktop **Kareader** (`omawrite-reader`), tuân thủ chuẩn mực giao diện hiện đại **Omarchy Zen HUD / Dark Aesthetic**, tối ưu hiệu năng 60 FPS và an toàn tệp tin flash FAT32.
+
+Bàn giao trạng thái repo sau một đợt refactor lớn (29 nhát cắt): tách kiến trúc
+feature-first cả hai phía, bỏ dead code, tối ưu hiệu năng đo được, vá nhóm bảo mật,
+thêm gate tự động. Session mới tiếp nhận để (a) chạy kiểm thủ công phần UI mà máy
+không kiểm được, (b) chọn việc tiếp theo trong danh sách tuỳ chọn.
 
 ## Handoff reason
-`user-initiated`
+
+`phase-complete` — toàn bộ 6 tiêu chí Definition of Done đã xanh, gate xanh, `main`
+đã push và đồng bộ với `origin/main`. Việc còn lại là kiểm thủ công và các mở rộng
+tuỳ chọn, không phải nợ kỹ thuật.
 
 ## Repo state
-- **Thư mục dự án**: `/home/ka/Repos/github.com/trongnghiango/omawrite-reader`
+
 - **Branch**: `main`
-- **HEAD commit**: `c19070b2e409649150976c4ee6413d367e139752`
-- **Trạng thái Git**: `git status --short` sạch (clean working tree).
-- **Trạng thái Build/Test nền tảng**:
-  - `pnpm run build` -> PASS 100% (Clean TypeScript, Vite 6, React 19).
-  - `cargo test --manifest-path src-tauri/Cargo.toml` -> PASS 7/7 tests (100%).
-  - Đã xuất bản thành công bản phân phối Linux AppImage / DEB / RPM tại `src-tauri/target/release/bundle/`.
+- **HEAD**: `f7ec08c` — `refactor(tauri): shrink lib.rs back under 400 with a run_blocking helper`
+- **origin/main**: `f7ec08c` (đã push, không còn commit treo)
+- **Working tree**: sạch (`git status --short` rỗng)
+- **Lưu ý lịch sử**: hash của các commit trong đợt refactor khác với hash mà session
+  trước đã tạo (ví dụ `021442d` → nay là `f7ec08c`). Nội dung không đổi
+  (`git diff 021442d..HEAD` rỗng). Nếu thấy tài liệu cũ nhắc hash khác, đối chiếu theo
+  commit message chứ không theo hash.
 
 ## State
-Người dùng muốn thay vì cắm cáp USB thủ công vào máy tính rồi mount ổ đĩa Kindle PW3 để cài đặt KUAL extension (như `gach-kual.zip`), ứng dụng Desktop **Kareader** sẽ trực tiếp nhận tệp ZIP (qua hộp thoại hoặc kéo-thả), truyền không dây qua Wi-Fi SFTP/SSH (tận dụng Dropbear SSH port 2222 đang chạy trên KOReader Kindle) và tự động giải nén, phân quyền thực thi vào `/mnt/us/extensions/` để mở được ngay trên KUAL.
 
-Yêu cầu cốt tử từ người dùng: **"Dự án Kareader triển khai với UI rất hiện đại nên việc tích hợp tính năng này phải làm sao cho khớp, hòa quyện tự nhiên vào hệ sinh thái giao diện, tuyệt đối tránh chắp vá."**
+Repo đã ở trạng thái "clean" theo định nghĩa đo được: không file nguồn nào quá 400
+dòng (lớn nhất `src-tauri/src/lib.rs` 382), 4 luật kiến trúc L1–L4 được enforce trong
+`pnpm build`, 46 test Rust + 12 test logic frontend, clippy `-D warnings` sạch, và
+một gate 9 bước (`scripts/verify.sh`) mà CI gọi đúng script đó. Nhóm bảo mật của
+audit đã đóng: sanitize HTML + CSP chặt + bỏ `tauri-plugin-fs` + host key TOFU +
+mật khẩu tách `secrets.json` 0600 + chặn gửi file ngoài thư viện. Điều **chưa** làm:
+kiểm thủ công UI (IME tiếng Việt, tab Thư viện, reader, export) — xem Next steps.
 
 ## Verification
-- Lệnh kiểm tra build TypeScript & Vite:
-  ```bash
-  cd /home/ka/Repos/github.com/trongnghiango/omawrite-reader
-  pnpm run build
-  ```
-- Lệnh kiểm tra Rust Backend & SSH / SFTP suites:
-  ```bash
-  cargo test --manifest-path src-tauri/Cargo.toml
-  ```
+
+Lần chạy cuối (2026-11-29 08:15, trên `main`): **PASS toàn bộ**.
+
+```bash
+cd /home/ka/Repos/github.com/trongnghiango/omawrite-reader
+pnpm verify          # ~15 s: L1-L4, Cargo feature, hợp đồng IPC, tsc, vite, 12 test FE, 46 test Rust, clippy
+pnpm verify:full     # thêm release build (~1-2 phút) — bắt lỗi "binary không nhúng frontend"
+```
+
+Kết quả: `VERIFY: OK`, `IPC CONTRACT: OK (16 command, 39 tham số)`, `46 passed`,
+`ℹ pass 12`, clippy 0 warning.
+
+Một điều bắt buộc khi build tay:
+`cargo build --release --features custom-protocol`. Thiếu feature này binary tải
+`devUrl` (`localhost:1420`) và cửa sổ chỉ hiện `Connection refused` — lỗi này đã xảy
+ra thật và 46 test Rust **không** bắt được (chúng không mở webview).
 
 ## Constraints
-1. **Omarchy Aesthetic Non-negotiable**:
-   - Bảng màu bắt buộc kế thừa từ hệ thống Omarchy (`~/.local/state/omarchy/current/theme/colors.toml`):
-     - Canvas nền sâu: `#0c1512`, nền editor: `#111c18`, surface cards: `#13221c`.
-     - Màu viền & điểm nhấn ngọc bích: `#509475` (accent), viền tinh tế `#509475/20`, `#509475/30`.
-     - Màu chữ: `#F7E8B2` (tiêu đề warm highlight), `#C1C497` (body foreground), `#81B8A8` (secondary), `#53685B` (dim metadata).
-   - Phông chữ: Chuẩn monospace `JetBrainsMono Nerd Font` hoặc `IBM Plex Mono`.
-2. **Triệt để chống giật lag (Zero 2D Heavy Shadows / Zero Transform Translation)**:
-   - Nghiêm cấm sử dụng `box-shadow` làm mờ Gaussian lớn (như `shadow-xl` blur 25px) trên WebKitGTK Linux CPU render.
-   - Sử dụng viền vi mô sắc nét (`border border-[#509475]/30 hover:border-[#509475]`) và `transition-colors duration-100`.
-3. **Triết lý Zen 4-Corner HUD**:
-   - Khi ở chế độ Soạn thảo (Editor), toàn bộ màn hình là khung soạn thảo thuần khiết, 4 góc là 4 nút bấm HUD mini (`CornerHUD.tsx`). Không tạo thanh menu ngang hoặc sidebar vĩnh viễn phá vỡ trạng thái Zen.
-4. **An toàn phần cứng & File System Kindle FAT32**:
-   - Thư mục người dùng trên Kindle (`/mnt/us`) định dạng FAT32:
-     - Chạy lệnh phân quyền `chmod +x /mnt/us/extensions/<app_name>/bin/*` qua SSH exec channel.
-     - Bắt buộc thực thi lệnh `sync` qua SSH sau khi hoàn tất để xả sạch bộ đệm RAM xuống flash memory, chống lỗi dirty filesystem.
-   - **Bảo toàn dữ liệu người dùng**: Tự động nhận diện và sao lưu cơ sở dữ liệu SQLite cũ (`story_engine.db`) ra `/tmp/` trước khi ghi đè, và khôi phục lại sau khi giải nén.
+
+- **Không** đổi hợp đồng IPC mà không chạy `pnpm verify` (script `check-ipc-contract.py`
+  so tên command + tham số Rust ↔ `src/shared/ipc.ts`).
+- **Không** để tồn tại 2 đường song song cho cùng một việc quá 1 commit — đây chính là
+  thứ đã giết lần refactor trước (`src/core/**` sống song song 5 ngày rồi mục).
+- **Không** hardcode màu mới trong TSX: dùng token (`bg-bg`, `text-fg`, `border-accent/30`).
+  Ngoại lệ có chủ ý: `src/features/reader/theme.ts` (4 palette đọc sách) và
+  `src/components/editor/extensions/theme.ts` (màu syntax CodeMirror).
+- **Không** thêm dependency frontend qua `pnpm add` trong môi trường sandbox
+  (store read-only); test FE dùng `node --test --experimental-strip-types`.
+- `CARGO_HOME` trong sandbox phải trỏ `./.cargo-home` (registry thật read-only).
+  `verify.sh` tự làm việc này nếu thư mục tồn tại; CI không có nó nên không ảnh hưởng.
 
 ## Risk context
-- **Risk Tier**: Tier 2 (State & Storage Changes). Tác động ghi đè tệp tin trên phân vùng `/mnt/us/extensions/` của thiết bị Kindle vật lý.
-- **Biện pháp kiểm soát**: Pre-flight validation kiểm tra cấu trúc ZIP trước khi truyền, sao lưu database cũ trước khi ghi đè, rollback nếu giải nén lỗi.
+
+Risk tier: **Tier 2** — đã refactor toàn diện tầng Editor/Reader và tầng IPC; thay đổi
+không thể revert từng phần nhỏ nếu không dùng `git revert -m 1 20ed88f` (merge commit)
+hoặc revert theo commit đơn lẻ. Không có schema DB, không có dữ liệu người dùng bị
+di trú ngoài việc tách mật khẩu SSH sang `secrets.json`.
 
 ## Artifacts
-- Source code Kareader Desktop: `/home/ka/Repos/github.com/trongnghiango/omawrite-reader`
-- File KUAL Extension mẫu kiểm thử: `/home/ka/Repos/github.com/trongnghiango/gach-kindle/gach-kual.zip`
-- Backend SSH hiện có: `src-tauri/src/lib.rs` (các hàm `send_book_to_kindle_blocking`, `test_kindle_connection_blocking`)
-- Giao diện HUD 4 góc: `src/components/CornerHUD.tsx`
-- Quản lý sự kiện kéo thả & trạng thái: `src/App.tsx`
-- Handoff tối ưu 60 FPS trước đó: `docs/handoff/2026-10-22-110700_handoff-architecture-failure-and-redesign.md`
+
+| Loại | Đường dẫn |
+|---|---|
+| Audit gốc (26/11) | `docs/audit/2026-11-26-codebase-audit.md` |
+| Audit lại + scorecard (29/11) | `docs/audit/2026-11-29-recheck.md` |
+| Spec kiến trúc + 4 luật + 6 bài tập | `docs/architecture/LEARNING-MAP.md` |
+| Roadmap + Definition of Done | `docs/roadmap.md` |
+| Checklist smoke test tay (14 bước) | `docs/testing/smoke-test.md` |
+| Gate | `scripts/verify.sh`, `scripts/check-layers.sh`, `scripts/check-ipc-contract.py` |
+| CI | `.github/workflows/ci.yml` |
+| Merge commit của đợt refactor | `20ed88f` |
 
 ## Decisions
-- **D1: Phương thức truyền file**: Sử dụng SFTP channel truyền trực tiếp file zip sang `/tmp/kual_upload.zip` trên Kindle, sau đó dùng SSH exec channel gọi lệnh `unzip` gốc của BusyBox trên Kindle OS. Lý do: Nhanh gấp 10 lần so với việc giải nén từng file lẻ trên máy tính rồi upload hàng trăm file ảnh qua SFTP.
-- **D2: Điểm chạm giao diện**: Tích hợp vào menu Top-Right của `CornerHUD.tsx` và cơ chế kéo-thả toàn màn hình (`onDragDropEvent`) trong `App.tsx`. Lý do: Giữ nguyên vẹn 100% trải nghiệm Zen distraction-free của Kareader, không thêm sidebar hay tab rườm rà.
-- **D3: Tương tác xác nhận**: Sử dụng Zen Modal (`KualInstallModal.tsx`) hiển thị tóm tắt thông tin gói từ `config.xml` thay vì hộp thoại confirm thô thiển của hệ điều hành.
+
+Không có `.agents/memory/decisions.json` trong repo; các quyết định dưới đây được
+ghi lại trong commit message + tài liệu:
+
+1. **Không dùng "full clean architecture"** (DI container, microkernel, registry cho 1
+   impl). Bằng chứng: `src/core/**` 885 dòng từng được dựng ở `8cc8c6a` và không bao
+   giờ được nối dây; chính commit đó làm `App.tsx` tăng 84 dòng. Chọn feature-first
+   2 tầng (command → service → adapter) + `shared/`.
+2. **`tauri-specta` bị hoãn**: chỉ có bản `2.0.0-rc.29`, cần ~2h migrate, và chỉ thêm
+   kiểm tra *kiểu* so với linter hiện có. Thay bằng `scripts/check-ipc-contract.py`.
+3. **A3 (`AppError`) chỉ làm ở biên giới command.** 42 chữ ký `Result<_, String>` bên
+   trong service giữ nguyên — đổi chúng chỉ thay đổi nội bộ, không ai thấy lợi ích.
+4. **Theme**: 3 tông Omarchy không cấp (`fg-strong`, `fg-dim`, `accent-hover`) suy ra
+   bằng `color-mix` ⇒ giá trị mặc định lệch vài % so với hex cũ, đổi lấy việc chúng
+   đi theo theme.
+5. **Index thư viện** (C3) có giới hạn 8 MB: vượt thì không ghi và log, vì entry chứa
+   cover data URL. Bỏ giới hạn cần cache cover ra file riêng.
 
 ## Next steps
-1. **Bước 1 (Backend Rust - `src-tauri/src/lib.rs`)**:
-   - Khai báo `KualPackageInfo` và `KualInstallResult`.
-   - Hiện thực command `inspect_kual_zip(zip_path: String) -> Result<KualPackageInfo, String>` sử dụng crate `zip::ZipArchive`.
-   - Hiện thực command `install_kual_extension(ip, port, user, password, zip_path, preserve_db) -> Result<KualInstallResult, String>`.
-   - Đăng ký handlers vào `tauri::generate_handler![...]`.
-   - Viết test trong `mod tests` và chạy `cargo test`.
-2. **Bước 2 (Contracts & Types - `src/types/index.ts`)**:
-   - Thêm interface `KualPackageInfo` và `KualInstallResult`.
-3. **Bước 3 (Zen Modal Component - `src/components/KualInstallModal.tsx`)**:
-   - Thiết kế modal xác nhận chuẩn Omarchy: hiển thị tên extension, phiên bản, kích thước, checkbox bảo toàn database, nút Cài Đặt.
-4. **Bước 4 (HUD & App Integration - `CornerHUD.tsx` & `App.tsx`)**:
-   - Thêm nút *"Cài đặt KUAL Extension (.zip)..."* vào popover Top-Right.
-   - Trong `App.tsx`: Bắt sự kiện kéo thả `.zip` -> gọi `inspect_kual_zip` -> mở modal.
-   - Hiện thực hàm xử lý cài đặt và hiển thị live toast tiến trình.
-5. **Bước 5 (Kiểm Thử & Đóng Gói)**:
-   - Chạy `pnpm run build` kiểm tra TypeScript.
-   - Thử nghiệm cài đặt gói `gach-kual.zip` qua Wi-Fi sang Kindle.
+
+1. **Kiểm thủ công 5 bước** trong `docs/testing/smoke-test.md` (máy không làm được):
+   gõ tiếng Việt Fcitx5 trong editor · mở tab Thư viện (F2) · mở EPUB/CBZ/PDF trong
+   reader (ảnh `book://`, chuyển chương) · Export EPUB ra Desktop (bug B1 cũ) ·
+   `ls -l ~/.config/kareader/` phải là `-rw-------` sau khi chạy app ngoài sandbox.
+2. Nếu có bước đỏ: sửa trước mọi việc khác. Gate hiện **không** phủ UI runtime.
+3. Tuỳ chọn, xếp theo giá trị/công:
+   - Theme cho CodeMirror (markdown highlight vẫn dùng palette riêng) — ~1h.
+   - `i18n`: string tiếng Việt đang rải trong JSX — ~4h.
+   - Mobile build: hiện bị chặn bởi shellout Linux (`pdftoppm`, `pdfinfo`, `fc-list`).
+   - 4 npm dep không dùng (`clsx`, `tailwind-merge`, `@tauri-apps/plugin-fs`,
+     `@lezer/markdown`): cần `pnpm remove` ngoài sandbox.
 
 ## Blockers
-N/A
+
+- **Không có blocker kỹ thuật.**
+- Lỗi SSH config của máy (`/etc/ssh/ssh_config.d/20-omarchy-keepalive.conf` thuộc
+  `nobody:nobody`) đã được xử lý trong lúc session trước kết thúc — `main` đã push
+  thành công. Nếu push lại fail với `Bad owner or permissions`, chạy
+  `sudo chown root:root /etc/ssh/ssh_config.d/*.conf` rồi `sudo chmod 644` các file đó.
+- Chưa xác nhận được `~/.config/kareader/*` đã về `0600` trên máy thật (home read-only
+  trong sandbox). Unit test đã chứng minh hàm `restrict_permissions` cho ra `0600`.
 
 ## Prior handoff
-- `docs/handoff/2026-10-22-110700_handoff-architecture-failure-and-redesign.md`
+
+`docs/handoff/2026-10-28-141600_handoff-kual-extension-installer.md`
+(đang là nội dung của `latest.md` trước khi ghi file này).
 
 ## Suggested skills
-- `ka-execute`: Thực thi chuyển đổi mã nguồn theo các bước Next Steps một cách tự hành.
-- `ka-fe`: Hiện thực `KualInstallModal.tsx` và kết nối HUD/Drag-and-Drop.
-- `ka-be`: Hiện thực hàm Rust trong `src-tauri/src/lib.rs`.
+
+| Skill | Vì sao |
+|---|---|
+| `ka-test` | Bước 1 là kiểm thủ công; skill này giúp biến các bước tay thành test có thể chạy lại (nếu muốn đi xa hơn) |
+| `ka-debug` | Nếu một bước smoke đỏ, cần tái hiện trước khi sửa thay vì đoán |
+| `ka-fe` | Nếu tiếp tục các mục tuỳ chọn phía frontend (theme CodeMirror, i18n) |
