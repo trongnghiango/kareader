@@ -12,6 +12,7 @@ import { open, save as saveDialog } from '@tauri-apps/plugin-dialog';
 import type { BookMetadata, EditorDocument, AppSettings } from '../../types';
 import type { EditorViewRef } from '../../components/EditorView';
 import { exportMarkdownToEpub, readTextFile, saveMarkdownFile } from '../../shared/ipc';
+import { ensureMdExtension } from '../../shared/format';
 
 type Notify = (msg: string, type?: 'success' | 'error') => void;
 
@@ -80,10 +81,7 @@ export function useDocument({
     const wasUnsaved = !currentDoc.path;
     let targetPath = currentDoc.path;
     if (!targetPath) {
-      const cleanName = currentDoc.filename.endsWith('.md')
-        ? currentDoc.filename
-        : `${currentDoc.filename}.md`;
-      targetPath = `${settings.local_library_dir}/${cleanName}`;
+      targetPath = `${settings.local_library_dir}/${ensureMdExtension(currentDoc.filename)}`;
     }
 
     try {

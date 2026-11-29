@@ -1,6 +1,8 @@
 import React, { useState, useMemo, useDeferredValue } from 'react';
 import { Search, RefreshCw, Book, FolderOpen, Monitor, Tablet, BookOpen, Edit3 } from 'lucide-react';
 import { BookMetadata, AppSettings } from '../types';
+import { formatSize } from '../shared/format';
+import { filterBooks } from '../features/library/filter';
 
 interface LibraryViewProps {
   books: BookMetadata[];
@@ -13,12 +15,6 @@ interface LibraryViewProps {
   onSyncBookToKindle: (localPath: string) => Promise<void>;
   onNotify: (msg: string, type?: 'success' | 'error') => void;
 }
-
-const formatSize = (bytes: number) => {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-};
 
 interface BookCardProps {
   book: BookMetadata;
@@ -172,18 +168,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const deferredSearch = useDeferredValue(searchTerm);
 
   // Filter books efficiently
-  const filteredBooks = useMemo(() => {
-    const q = deferredSearch.trim().toLowerCase();
-    return books.filter((book) => {
-      const matchSearch =
-        !q ||
-        book.title.toLowerCase().includes(q) ||
-        book.author.toLowerCase().includes(q) ||
-        book.filename.toLowerCase().includes(q);
-      const matchFormat = selectedFormat === 'all' || book.format.toLowerCase() === selectedFormat;
-      return matchSearch && matchFormat;
-    });
-  }, [books, deferredSearch, selectedFormat]);
+  const filteredBooks = useMemo(
+    () => filterBooks(books, deferredSearch, selectedFormat),
+    [books, deferredSearch, selectedFormat]
+  );
 
   // Handle sync single book to Kindle
   const handleSyncBook = async (book: BookMetadata) => {

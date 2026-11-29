@@ -7,6 +7,7 @@ import { TocDrawer } from './components/TocDrawer';
 import { ReaderCss } from './components/ReaderCss';
 import { useReaderPrefs } from './useReaderPrefs';
 import { READER_THEME_STYLES, READER_WIDTH_CLASS } from './theme';
+import { scrollPercent } from './progress';
 
 interface ReaderViewProps {
   session: ReaderSession;
@@ -86,13 +87,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   const handleScroll = () => {
     if (!scrollRef.current) return;
     const { scrollTop, scrollHeight, clientHeight } = scrollRef.current;
-    const maxScroll = scrollHeight - clientHeight;
-    if (maxScroll <= 0) {
-      setScrollProgress(100);
-    } else {
-      const pct = Math.min(100, Math.max(0, Math.round((scrollTop / maxScroll) * 100)));
-      setScrollProgress(pct);
-    }
+    setScrollProgress(scrollPercent(scrollTop, scrollHeight, clientHeight));
   };
 
   // Keyboard navigation

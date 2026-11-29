@@ -10,13 +10,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { AppSettings } from '../../types';
 import { getSystemFonts, loadSettings, saveSettings } from '../../shared/ipc';
 import { DEFAULT_SETTINGS } from './defaults';
-
-/** Font hiển thị khi config trỏ tới giá trị không dùng được. */
-const FALLBACK_FONT = 'JetBrainsMono Nerd Font';
-
-function sanitizeFont(font?: string): string {
-  return font && font.toLowerCase() !== 'omarchy' ? font : FALLBACK_FONT;
-}
+import { sanitizeFont } from './font';
 
 export interface SettingsApi {
   settings: AppSettings;

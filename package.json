@@ -12,7 +12,8 @@
     "tauri:build": "tauri build",
     "check:layers": "bash scripts/check-layers.sh",
     "verify": "bash scripts/verify.sh",
-    "verify:full": "bash scripts/verify.sh --full"
+    "verify:full": "bash scripts/verify.sh --full",
+    "test:fe": "node --test --experimental-strip-types tests-fe/"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.1",

@@ -6,6 +6,15 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
+# Trong sandbox, registry cargo thật là read-only nên cargo không cập nhật được
+# index (ammonia). Nếu workspace có bản sao registry riêng (gitignored) thì dùng.
+# CI không có thư mục này nên hành vi ở CI không đổi.
+# Ưu tiên bản sao trong workspace nếu có: môi trường này set CARGO_HOME mặc định
+# vào một đường dẫn read-only, nên chỉ kiểm tra "có .cargo-home" là đủ.
+if [ -d "$PWD/.cargo-home" ]; then
+  export CARGO_HOME="$PWD/.cargo-home"
+fi
+
 FULL=0
 [ "${1:-}" = "--full" ] && FULL=1
 
@@ -42,6 +51,9 @@ run "Hợp đồng IPC Rust <-> TS" python3 scripts/check-ipc-contract.py
 # 4. Frontend
 run "TypeScript" npx tsc -b --force
 run "Frontend build" npx vite build
+
+# 4b. Logic frontend thuần (không cần bundler/DOM)
+run "Frontend logic tests" node --test --experimental-strip-types tests-fe/
 
 # 5. Rust
 run "Rust tests" cargo test --manifest-path src-tauri/Cargo.toml --lib
