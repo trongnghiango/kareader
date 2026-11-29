@@ -2,5 +2,6 @@
 //! chứa policy (gửi cái gì, đi đâu) — chỉ chứa cơ chế.
 
 pub mod cache;
+pub mod html;
 pub mod pdf;
 pub mod sftp;

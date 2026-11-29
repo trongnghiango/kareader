@@ -4,6 +4,7 @@
 //! Đây là loại module có thể test bằng `cargo test` mà không cần fixture trên
 //! đĩa — pattern để các format khác (epub/cbz/pdf) noi theo ở nhát 4.2.
 
+use crate::shared::html::sanitize;
 use crate::ReaderTocItem;
 use pulldown_cmark::{html, Event, Options, Parser};
 
@@ -72,7 +73,8 @@ pub fn render_html(content: &str) -> String {
 
     let mut out = String::new();
     html::push_html(&mut out, parser);
-    out
+    // Markdown cho phép HTML thô; lọc trước khi đưa vào webview.
+    sanitize(&out)
 }
 
 #[cfg(test)]
@@ -99,7 +101,8 @@ mod tests {
 
     #[test]
     fn render_html_keeps_soft_break_as_hard_break() {
+        // ammonia chuẩn hoá <br /> thành <br>, nên chỉ cần kiểm có thẻ ngắt dòng.
         let html = render_html("dòng 1\ndòng 2\n");
-        assert!(html.contains("<br />"), "got: {html}");
+        assert!(html.contains("<br"), "got: {html}");
     }
 }

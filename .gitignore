@@ -42,3 +42,6 @@ Thumbs.db
 *~
 .idea/
 .vscode/
+
+# CARGO_HOME cục bộ (registry read-only trong sandbox)
+.cargo-home/

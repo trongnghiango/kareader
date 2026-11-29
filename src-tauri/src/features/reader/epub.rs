@@ -4,6 +4,7 @@
 //! (XHTML dùng đường dẫn tương đối, không truy cập được từ app).
 
 use super::session;
+use crate::shared::html::sanitize;
 use crate::{ReaderChapter, ReaderTocItem};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
@@ -48,7 +49,7 @@ pub fn open(path: &Path, fallback_title: &str) -> Result<EpubOpen, String> {
         "<p>Không có nội dung cho chương này.</p>".to_string(),
         String::new(),
     ));
-    let first_chapter_html = inline_resources(&raw_html, &mut doc);
+    let first_chapter_html = sanitize(&inline_resources(&raw_html, &mut doc));
 
     // Giữ phiên đọc: lần chuyển chương tới không phải mở lại zip + OPF + TOC.
     session::store_epub(path, total_chapters, doc);
@@ -71,7 +72,7 @@ pub fn chapter(path: &Path, chapter_index: usize) -> Result<ReaderChapter, Strin
             "<p>Không có nội dung cho chương này.</p>".to_string(),
             String::new(),
         ));
-        let html = inline_resources(&raw_html, doc);
+        let html = sanitize(&inline_resources(&raw_html, doc));
         ReaderChapter {
             chapter_index: target,
             title: format!("Chương {}/{}", target + 1, total),
@@ -91,7 +92,7 @@ pub fn chapter(path: &Path, chapter_index: usize) -> Result<ReaderChapter, Strin
         "<p>Không có nội dung cho chương này.</p>".to_string(),
         String::new(),
     ));
-    let html = inline_resources(&raw_html, &mut doc);
+    let html = sanitize(&inline_resources(&raw_html, &mut doc));
 
     let chapter = ReaderChapter {
         chapter_index: target_idx,
@@ -134,7 +135,9 @@ fn flatten_toc<R: Read + Seek>(
 
 /// Thay `src` tương đối của `<img>` bằng `data:` URL lấy từ chính file EPUB.
 fn inline_resources<R: Read + Seek>(html: &str, doc: &mut EpubDoc<R>) -> String {
-    let re_img = Regex::new(r#"(?i)<imgs+[^>]*src=["']([^"']+)["'][^>]*>"#).unwrap();
+    // `<imgs+` (literal 's') là bug cũ: không bao giờ khớp `<img ...>`, nên ảnh
+    // trong EPUB không được inline và hiện vỡ. Đúng phải là `<img` + word boundary.
+    let re_img = Regex::new(r#"(?i)<img\b[^>]*\bsrc=["']([^"']+)["']"#).unwrap();
     let mut replacements: Vec<(String, String)> = Vec::new();
 
     for cap in re_img.captures_iter(html) {

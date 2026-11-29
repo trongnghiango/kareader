@@ -352,7 +352,6 @@ pub fn run() {
             crate::features::reader::assets::handle(request)
         })
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_fs::init())
         .invoke_handler(tauri::generate_handler![
             load_omarchy_theme,
             load_settings,
