@@ -8,8 +8,10 @@ mod settings;
 mod shared;
 mod state;
 
+mod error;
 mod dto;
 pub use dto::*;
+pub use error::{AppError, ErrorCode};
 
 #[tauri::command]
 async fn get_system_fonts() -> Vec<String> {
@@ -37,9 +39,9 @@ fn load_settings(state: tauri::State<'_, AppState>) -> AppSettings {
 fn save_settings(
     state: tauri::State<'_, AppState>,
     settings: AppSettings,
-) -> Result<String, String> {
+) -> Result<String, AppError> {
     let normalized = crate::settings::normalize(settings);
-    let message = crate::settings::save(&normalized)?;
+    let message = crate::settings::save(&normalized).map_err(AppError::from)?;
     state.set_settings(normalized);
     Ok(message)
 }
@@ -77,13 +79,14 @@ async fn test_kindle_connection(
     port: u16,
     user: Option<String>,
     password: Option<String>,
-) -> Result<String, String> {
+) -> Result<String, AppError> {
     let password = resolve_password(password, &state.settings());
     tauri::async_runtime::spawn_blocking(move || {
         sync_service::test_connection(ip, port, user, Some(password))
     })
     .await
-    .map_err(|e| format!("Lỗi tác vụ nền: {}", e))?
+    .map_err(|e| AppError::internal(format!("Lỗi tác vụ nền: {}", e)))?
+    .map_err(AppError::from)
 }
 
 
@@ -97,7 +100,7 @@ async fn send_book_to_kindle(
     password: Option<String>,
     remote_dir: String,
     local_path: String,
-) -> Result<TransferResult, String> {
+) -> Result<TransferResult, AppError> {
     let settings = state.settings();
     ensure_inside_library(Path::new(&settings.local_library_dir), &local_path)?;
     let password = resolve_password(password, &settings);
@@ -106,7 +109,8 @@ async fn send_book_to_kindle(
         sync_service::send_book(ip, port, user, Some(password), remote_dir, local_path)
     })
     .await
-    .map_err(|e| format!("Lỗi tác vụ nền: {}", e))?
+    .map_err(|e| AppError::internal(format!("Lỗi tác vụ nền: {}", e)))?
+    .map_err(AppError::from)
 }
 
 
@@ -127,7 +131,7 @@ async fn send_markdown_to_kindle(
     author: String,
     content: String,
     as_epub: bool,
-) -> Result<TransferResult, String> {
+) -> Result<TransferResult, AppError> {
     let settings = state.settings();
     let library_dir = PathBuf::from(&settings.local_library_dir);
     let password = resolve_password(password, &settings);
@@ -138,7 +142,8 @@ async fn send_markdown_to_kindle(
         let local_path =
             crate::features::documents::service::prepare_for_send(
                 &title, &author, &content, as_epub, &library_dir,
-            )?;
+            )
+            ?;
         sync_service::send_book(
             ip,
             port,
@@ -149,16 +154,18 @@ async fn send_markdown_to_kindle(
         )
     })
     .await
-    .map_err(|e| format!("Lỗi tác vụ nền: {}", e))?
+    .map_err(|e| AppError::internal(format!("Lỗi tác vụ nền: {}", e)))?
+    .map_err(AppError::from)
 }
 
 #[tauri::command]
-async fn inspect_kual_zip(zip_path: String) -> Result<KualPackageInfo, String> {
+async fn inspect_kual_zip(zip_path: String) -> Result<KualPackageInfo, AppError> {
     tauri::async_runtime::spawn_blocking(move || {
         crate::features::kual::package::inspect(zip_path)
     })
     .await
-    .map_err(|e| format!("Lỗi tác vụ nền: {}", e))?
+    .map_err(|e| AppError::internal(format!("Lỗi tác vụ nền: {}", e)))?
+    .map_err(AppError::from)
 }
 
 #[tauri::command]
@@ -169,27 +176,30 @@ async fn install_kual_extension(
     password: Option<String>,
     zip_path: String,
     preserve_db: bool,
-) -> Result<KualInstallResult, String> {
+) -> Result<KualInstallResult, AppError> {
     tauri::async_runtime::spawn_blocking(move || {
         crate::features::kual::installer::install(ip, port, user, password, zip_path, preserve_db)
     })
     .await
-    .map_err(|e| format!("Lỗi tác vụ nền: {}", e))?
+    .map_err(|e| AppError::internal(format!("Lỗi tác vụ nền: {}", e)))?
+    .map_err(AppError::from)
 }
 
 #[tauri::command]
-async fn read_text_file(path: String) -> Result<String, String> {
+async fn read_text_file(path: String) -> Result<String, AppError> {
     tauri::async_runtime::spawn_blocking(move || crate::features::documents::io::read(path))
         .await
-        .map_err(|e| format!("Lỗi tác vụ nền: {}", e))?
+        .map_err(|e| AppError::internal(format!("Lỗi tác vụ nền: {}", e)))?
+        .map_err(AppError::from)
 }
 
 
 #[tauri::command]
-async fn save_markdown_file(path: String, content: String) -> Result<String, String> {
+async fn save_markdown_file(path: String, content: String) -> Result<String, AppError> {
     tauri::async_runtime::spawn_blocking(move || crate::features::documents::io::write(path, content))
         .await
-        .map_err(|e| format!("Lỗi tác vụ nền: {}", e))?
+        .map_err(|e| AppError::internal(format!("Lỗi tác vụ nền: {}", e)))?
+        .map_err(AppError::from)
 }
 
 
@@ -197,13 +207,14 @@ async fn save_markdown_file(path: String, content: String) -> Result<String, Str
 async fn import_file_to_library(
     state: tauri::State<'_, AppState>,
     source_path: String,
-) -> Result<String, String> {
+) -> Result<String, AppError> {
     let settings = state.settings();
     tauri::async_runtime::spawn_blocking(move || {
         crate::features::library::service::import(&settings, source_path)
     })
     .await
-    .map_err(|e| format!("Lỗi tác vụ nền: {}", e))?
+    .map_err(|e| AppError::internal(format!("Lỗi tác vụ nền: {}", e)))?
+    .map_err(AppError::from)
 }
 
 
@@ -211,13 +222,14 @@ async fn import_file_to_library(
 async fn scan_library(
     state: tauri::State<'_, AppState>,
     custom_dir: Option<String>,
-) -> Result<Vec<BookMetadata>, String> {
+) -> Result<Vec<BookMetadata>, AppError> {
     let settings = state.settings();
     tauri::async_runtime::spawn_blocking(move || {
         crate::features::library::service::scan(&settings, custom_dir)
     })
     .await
-    .map_err(|e| format!("Lỗi tác vụ nền: {}", e))?
+    .map_err(|e| AppError::internal(format!("Lỗi tác vụ nền: {}", e)))?
+    .map_err(AppError::from)
 }
 
 
@@ -228,22 +240,24 @@ async fn export_markdown_to_epub(
     author: String,
     markdown_content: String,
     save_path: Option<String>,
-) -> Result<String, String> {
+) -> Result<String, AppError> {
     let library_dir = PathBuf::from(&state.settings().local_library_dir);
     tauri::async_runtime::spawn_blocking(move || {
         crate::features::documents::epub_export::export(title, author, markdown_content, save_path, library_dir)
     })
     .await
-    .map_err(|e| format!("Lỗi tác vụ nền: {}", e))?
+    .map_err(|e| AppError::internal(format!("Lỗi tác vụ nền: {}", e)))?
+    .map_err(AppError::from)
 }
 
 
 
 #[tauri::command]
-async fn open_book_reader(path: String) -> Result<ReaderSession, String> {
+async fn open_book_reader(path: String) -> Result<ReaderSession, AppError> {
     tauri::async_runtime::spawn_blocking(move || open_book_reader_blocking(path))
         .await
-        .map_err(|e| format!("Lỗi tác vụ nền: {}", e))?
+        .map_err(|e| AppError::internal(format!("Lỗi tác vụ nền: {}", e)))?
+        .map_err(AppError::from)
 }
 
 fn open_book_reader_blocking(path: String) -> Result<ReaderSession, String> {
@@ -341,10 +355,11 @@ fn open_book_reader_blocking(path: String) -> Result<ReaderSession, String> {
 }
 
 #[tauri::command]
-async fn get_book_chapter(path: String, chapter_index: usize) -> Result<ReaderChapter, String> {
+async fn get_book_chapter(path: String, chapter_index: usize) -> Result<ReaderChapter, AppError> {
     tauri::async_runtime::spawn_blocking(move || get_book_chapter_blocking(path, chapter_index))
         .await
-        .map_err(|e| format!("Lỗi tác vụ nền: {}", e))?
+        .map_err(|e| AppError::internal(format!("Lỗi tác vụ nền: {}", e)))?
+        .map_err(AppError::from)
 }
 
 fn get_book_chapter_blocking(path: String, chapter_index: usize) -> Result<ReaderChapter, String> {

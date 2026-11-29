@@ -41,7 +41,7 @@
 |---|---|---|---|--:|---|
 | A1 | `features/kual/` + shell script 54 dòng ra `scripts/install_kual.sh` (dùng `include_str!`) | script review/soát được, hết template inline | thấp (có test zip) | 2h | `lib.rs` < 1.150 |
 | A2 | `state.rs`: settings vào `tauri::State` | bỏ `load_settings()` khỏi 5 command → hết ghi config ẩn, test được, **mở khoá 3 perf item** | trung bình (chạm mọi command) | 3h | 0 warning clippy |
-| A3 | `error.rs`: `enum AppError` | lỗi có kiểu, FE phân biệt được "không tồn tại" vs "permission" | trung bình (chạm mọi command) | 3h | tiêu chí 5 |
+| A3 | ✅ `error.rs`: `AppError { code, message }` ở biên giới command | lỗi có kiểu; service bên trong vẫn dùng `String` (có chủ ý) | thấp | 1,5h | tiêu chí 5 |
 | A4 | `settings.rs` + `fonts.rs` + dọn phần còn lại | `lib.rs` < 200 | thấp | 2h | tiêu chí 1 |
 
 ### Nhóm B — Frontend (6 nhát)
