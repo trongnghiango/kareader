@@ -44,7 +44,7 @@ const BookCard = React.memo<BookCardProps>(({ book, canEdit, isSyncing, onOpen, 
             className="w-full h-full object-cover select-none pointer-events-none"
           />
         ) : (
-          <div className="w-full h-full p-4 flex flex-col justify-between bg-[#13221c] border-b border-accent/20 select-none">
+          <div className="w-full h-full p-4 flex flex-col justify-between bg-bg-lighter border-b border-accent/20 select-none">
             <div className="flex justify-between items-start">
               <Book className="w-5 h-5 text-accent/70" />
               <span className="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-accent/30 text-fg-dim border border-accent/40">

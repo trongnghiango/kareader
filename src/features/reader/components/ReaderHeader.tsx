@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import type { ReaderSession } from '../../../types';
 import type { ReaderPrefs } from '../useReaderPrefs';
-import type { ReaderThemeStyles } from '../theme';
+import { FONT_OPTIONS, THEME_OPTIONS, type ReaderThemeStyles } from '../theme';
 export interface ReaderHeaderProps {
   session: ReaderSession;
   themeStyles: ReaderThemeStyles;
@@ -115,7 +115,7 @@ export const ReaderHeader: React.FC<ReaderHeaderProps> = ({
             <button
               onClick={() => setIsTocOpen(!isTocOpen)}
               className={`p-2 rounded-lg border text-xs font-mono transition-all cursor-pointer ${
-                isTocOpen ? 'bg-black/20 font-semibold ring-1 ring-emerald-500' : ''
+                isTocOpen ? 'bg-black/20 font-semibold ring-1 ring-accent' : ''
               } ${themeStyles.border}`}
               title="Mục lục & Các chương (T)"
             >
@@ -127,7 +127,7 @@ export const ReaderHeader: React.FC<ReaderHeaderProps> = ({
               <button
                 onClick={() => setIsStyleMenuOpen(!isStyleMenuOpen)}
                 className={`p-2 rounded-lg border text-xs font-mono transition-all cursor-pointer ${
-                  isStyleMenuOpen ? 'bg-black/20 font-semibold ring-1 ring-emerald-500' : ''
+                  isStyleMenuOpen ? 'bg-black/20 font-semibold ring-1 ring-accent' : ''
                 } ${themeStyles.border}`}
                 title="Tùy chỉnh font chữ & giao diện đọc"
               >
@@ -155,19 +155,12 @@ export const ReaderHeader: React.FC<ReaderHeaderProps> = ({
                   <div className="mb-4">
                     <label className="text-[11px] font-mono opacity-70 block mb-1.5">Màu nền</label>
                     <div className="grid grid-cols-4 gap-1.5">
-                      {(
-                        [
-                          { id: 'omarchy', label: 'Omarchy', bg: 'bg-bg', text: 'text-fg' },
-                          { id: 'sepia', label: 'Sepia', bg: 'bg-[#fbf0d9]', text: 'text-[#433422]' },
-                          { id: 'black', label: 'OLED', bg: 'bg-[#000000]', text: 'text-[#ffffff]' },
-                          { id: 'light', label: 'Sáng', bg: 'bg-[#ffffff]', text: 'text-[#222222]' },
-                        ] as const
-                      ).map((th) => (
+                      {THEME_OPTIONS.map((th) => (
                         <button
                           key={th.id}
                           onClick={() => setTheme(th.id)}
                           className={`py-1.5 px-2 rounded-lg border text-[10px] font-mono flex flex-col items-center gap-1 cursor-pointer transition-all ${th.bg} ${th.text} ${
-                            theme === th.id ? 'ring-2 ring-emerald-500 font-bold' : 'opacity-80 hover:opacity-100'
+                            theme === th.id ? 'ring-2 ring-accent font-bold' : 'opacity-80 hover:opacity-100'
                           }`}
                         >
                           <span>{th.label}</span>
@@ -203,16 +196,12 @@ export const ReaderHeader: React.FC<ReaderHeaderProps> = ({
                   <div className="mb-4">
                     <label className="text-[11px] font-mono opacity-70 block mb-1.5">Font chữ</label>
                     <div className="grid grid-cols-3 gap-1.5">
-                      {[
-                        { id: 'IBM Plex Mono', label: 'Mono' },
-                        { id: 'Merriweather, Georgia, serif', label: 'Serif' },
-                        { id: '-apple-system, system-ui, sans-serif', label: 'Sans' },
-                      ].map((f) => (
+                      {FONT_OPTIONS.map((f) => (
                         <button
                           key={f.id}
                           onClick={() => setFontFamily(f.id)}
                           className={`py-1.5 px-2 rounded-lg border text-[11px] font-mono cursor-pointer transition-all ${themeStyles.border} ${
-                            fontFamily === f.id ? 'bg-emerald-500/20 font-bold border-emerald-500' : 'opacity-70 hover:opacity-100'
+                            fontFamily === f.id ? 'bg-accent/20 font-bold border-accent' : 'opacity-70 hover:opacity-100'
                           }`}
                         >
                           {f.label}
@@ -259,7 +248,7 @@ export const ReaderHeader: React.FC<ReaderHeaderProps> = ({
                 className={`p-2 rounded-lg border text-xs font-mono transition-all cursor-pointer ${themeStyles.border} hover:opacity-80`}
                 title="Mở chỉnh sửa trực tiếp tệp này trong Kareader"
               >
-                <Edit3 className="w-3.5 h-3.5 text-emerald-400" />
+                <Edit3 className="w-3.5 h-3.5 text-accent" />
               </button>
             )}
 

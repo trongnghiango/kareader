@@ -61,13 +61,22 @@ export const READER_THEME_STYLES: Record<ReaderTheme, ReaderThemeStyles> = {
     full: 'max-w-none px-8',
 };
 
+/**
+ * Swatch xem trước của 4 theme đọc sách.
+ *
+ * Nguồn **duy nhất**: `ReaderHeader` trước đây khai báo lại đúng bảng này
+ * inline, và bản sao đó đã lệch (theme `omarchy` ghi `bg-bg` thay vì màu
+ * cứng). Màu hex ở đây nằm trong ngoạn lệ đã tuyên bố của repo: `theme.ts` là
+ * nơi duy nhất được phép chứa palette đọc sách.
+ */
 export const THEME_OPTIONS = [
-  { id: 'omarchy', label: 'Omarchy', bg: 'bg-[#111c18]', text: 'text-[#C1C497]' },
+  { id: 'omarchy', label: 'Omarchy', bg: 'bg-bg', text: 'text-fg' },
   { id: 'sepia', label: 'Sepia', bg: 'bg-[#fbf0d9]', text: 'text-[#433422]' },
   { id: 'black', label: 'OLED', bg: 'bg-[#000000]', text: 'text-[#ffffff]' },
   { id: 'light', label: 'Sáng', bg: 'bg-[#ffffff]', text: 'text-[#222222]' },
 ] as const;
 
+/** Swatch font cho popover tuỳ chỉnh đọc. Một nguồn, dùng ở `ReaderHeader`. */
 export const FONT_OPTIONS = [
   { id: 'IBM Plex Mono', label: 'Mono' },
   { id: 'Merriweather, Georgia, serif', label: 'Serif' },
