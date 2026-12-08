@@ -10,6 +10,7 @@ import { useReaderPrefs } from './useReaderPrefs';
 import { READER_THEME_STYLES, READER_WIDTH_CLASS } from './theme';
 import { scrollPercent } from './progress';
 import { stepPage } from './comicView';
+import { activeAnchorFrom } from './toc';
 
 interface ReaderViewProps {
   session: ReaderSession;
@@ -52,6 +53,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   const [syncing, setSyncing] = useState(false);
   const [isZenMode, setIsZenMode] = useState(false);
   const [scrollProgress, setScrollProgress] = useState(0);
+  // Heading đang ở đầu khung đọc (chỉ định dạng cuộn dọc có anchor).
+  const [activeAnchor, setActiveAnchor] = useState<string | null>(null);
 
   const prefs = useReaderPrefs();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -72,6 +75,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     async (idx: number) => {
       if (idx < 0 || idx >= session.total_chapters) return;
       setLoadingChapter(true);
+      setActiveAnchor(null);
       try {
         const res = await getBookChapter(session.path, idx);
         setCurrentChapterIndex(res.chapter_index);
@@ -139,13 +143,35 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       container.getBoundingClientRect().top +
       container.scrollTop;
     container.scrollTo({ top, behavior: 'smooth' });
+    setActiveAnchor(anchor);
   }, [onNotify]);
+
+  // Heading đang ở đầu khung đọc, để mục lục đánh dấu đúng mục.
+  //
+  // Đọc thẳng DOM khi cuộn thay vì dựng bảng vị trí: tài liệu .md đổi nội dung
+  // theo từng tệp và theo cỡ chữ, nên mọi bảng đo sẵn đều phải đo lại.
+  const syncActiveAnchor = useCallback(() => {
+    const container = scrollRef.current;
+    if (!container) return;
+    const containerTop = container.getBoundingClientRect().top;
+    const positions = Array.from(
+      container.querySelectorAll<HTMLElement>('h1[id], h2[id], h3[id], h4[id], h5[id], h6[id]'),
+    ).map((el) => ({ id: el.id, top: el.getBoundingClientRect().top - containerTop }));
+    const anchor = activeAnchorFrom(positions);
+    if (anchor) setActiveAnchor(anchor);
+  }, []);
+
+  // Nội dung đổi (mở tệp khác, sang chương khác) thì heading đang đọc cũng đổi.
+  useEffect(() => {
+    syncActiveAnchor();
+  }, [chapterHtml, syncActiveAnchor]);
 
   // Track scroll progress
   const handleScroll = () => {
     if (!scrollRef.current) return;
     const { scrollTop, scrollHeight, clientHeight } = scrollRef.current;
     setScrollProgress(scrollPercent(scrollTop, scrollHeight, clientHeight));
+    syncActiveAnchor();
   };
 
   // Keyboard navigation
@@ -249,6 +275,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         <TocDrawer
           toc={session.toc}
           currentChapterIndex={currentChapterIndex}
+          activeAnchor={activeAnchor}
           onSelect={loadChapter}
           onJumpToAnchor={jumpToAnchor}
           onClose={() => setIsTocOpen(false)}

@@ -3,10 +3,12 @@ import React from 'react';
 import { BookOpen, X } from 'lucide-react';
 import type { ReaderTocItem } from '../../../types';
 import type { ReaderThemeStyles } from '../theme';
-import { tocClickTarget } from '../toc';
+import { tocActiveIndex, tocClickTarget } from '../toc';
 export interface TocDrawerProps {
   toc: ReaderTocItem[];
   currentChapterIndex: number;
+  /** Heading đang ở đầu khung đọc (chỉ định dạng cuộn dọc). */
+  activeAnchor: string | null;
   onSelect: (index: number) => void;
   /** Cuộn tới heading có id này (định dạng cuộn dọc có anchor). */
   onJumpToAnchor: (anchor: string) => void;
@@ -18,12 +20,15 @@ export interface TocDrawerProps {
 export const TocDrawer: React.FC<TocDrawerProps> = ({
   toc,
   currentChapterIndex,
+  activeAnchor,
   onSelect,
   onJumpToAnchor,
   onClose,
   isTocOpen,
   themeStyles,
 }) => {
+  const activeIndex = tocActiveIndex(toc, currentChapterIndex, activeAnchor);
+
   return (
     <>
         {/* Table of Contents Drawer */}
@@ -45,7 +50,7 @@ export const TocDrawer: React.FC<TocDrawerProps> = ({
             </div>
             <div className="flex-1 overflow-y-auto p-2 space-y-1 font-mono text-xs">
               {toc.map((item, idx) => {
-                const isSelected = item.chapter_index === currentChapterIndex;
+                const isSelected = idx === activeIndex;
                 return (
                   <button
                     key={idx}
