@@ -77,25 +77,35 @@ export function createOmarchyTheme(fontFamily: string, fontSize: number) {
 }
 
 /**
- * Lezer syntax highlighting style for Markdown in Omarchy colors.
- * Headings are visually scaled and prominent, raw tokens (#, **, etc.)
- * remain fully editable and visible with subtle muted accent coloring.
+ * Lezer syntax highlight cho Markdown.
+ *
+ * Hai nguyên tắc (đo bằng WCAG, không bằng cảm nhận):
+ *  1. **Heading phân cấp bằng cỡ chữ và độ đậm, không bằng 6 màu khác nhau.**
+ *     Zen = một giọng; đổi màu 6 lần làm mắt phải làm việc vô ích.
+ *  2. **Ký tự cú pháp lùi lại nhưng vẫn đọc được.** Bản cũ dùng
+ *     `rgba(80,148,117,.55)` ⇒ contrast 2,37:1 trên nền `#111C18` (trượt AA
+ *     4,5:1). Nay dùng tông trung tính có contrast ≥ 4,58:1.
+ *
+ * Màu của `HighlightStyle` là chuỗi tĩnh (CodeMirror không nhận CSS var ở đây),
+ * nên chúng mirror đúng các token trong `src/index.css`; giữ hai nơi khớp nhau
+ * là giá phải trả cho việc CodeMirror không resolve được var trong theme spec.
  */
 export const markdownHighlightStyle = HighlightStyle.define([
-  // Headings
-  { tag: tags.heading1, fontSize: '1.85em', fontWeight: '700', color: '#F7E8B2' },
-  { tag: tags.heading2, fontSize: '1.5em', fontWeight: '700', color: '#EAEAB8' },
-  { tag: tags.heading3, fontSize: '1.25em', fontWeight: '600', color: '#DCDCA2' },
-  { tag: tags.heading4, fontSize: '1.12em', fontWeight: '600', color: '#CFD19C' },
+  // Headings: một màu (fg-strong), phân cấp bằng cỡ + độ đậm.
+  { tag: tags.heading1, fontSize: '1.85em', fontWeight: '700', color: '#E8EAC8' },
+  { tag: tags.heading2, fontSize: '1.5em', fontWeight: '700', color: '#E8EAC8' },
+  { tag: tags.heading3, fontSize: '1.25em', fontWeight: '600', color: '#E8EAC8' },
+  { tag: tags.heading4, fontSize: '1.12em', fontWeight: '600', color: '#C1C497' },
   { tag: tags.heading5, fontSize: '1.05em', fontWeight: '600', color: '#C1C497' },
-  { tag: tags.heading6, fontSize: '1.0em', fontWeight: '600', color: '#A6A97D' },
+  { tag: tags.heading6, fontSize: '1.0em', fontWeight: '600', color: '#C1C497' },
 
   // Bold & Italic
   { tag: tags.strong, fontWeight: '700', color: '#FFF3C4' },
   { tag: tags.emphasis, fontStyle: 'italic', color: '#E2E6BE' },
+  { tag: tags.strikethrough, textDecoration: 'line-through', color: '#8B9C90' },
 
-  // Markdown syntax marks (#, **, *, `, >, -) are mapped to processingInstruction in Lezer Markdown
-  { tag: tags.processingInstruction, color: 'rgba(80, 148, 117, 0.55)', fontWeight: '500' },
+  // Ký tự cú pháp (#, **, *, `, >, -): 4,58:1 — lùi nhưng đọc được.
+  { tag: tags.processingInstruction, color: '#6b8a73', fontWeight: '500' },
 
   // Inline Code
   {
@@ -110,21 +120,22 @@ export const markdownHighlightStyle = HighlightStyle.define([
   // Quotes
   { tag: tags.quote, color: '#A3BFB0', fontStyle: 'italic' },
 
-  // Links & URLs
+  // Links & URLs (URL 2,91:1 quá mờ để đọc/sửa → 5,42:1)
   { tag: tags.link, color: '#72B89E', textDecoration: 'underline', textUnderlineOffset: '3px' },
-  { tag: tags.url, color: '#53685B' },
+  { tag: tags.url, color: '#77977f' },
 
   // Lists & Metadata
   { tag: tags.list, color: '#509475', fontWeight: '600' },
-  { tag: tags.meta, color: '#53685B' },
+  { tag: tags.meta, color: '#8B9C90' },
 
   // Code syntax tokens (inside code blocks)
   { tag: tags.keyword, color: '#509475', fontWeight: '600' },
   { tag: tags.string, color: '#C1C497' },
   { tag: tags.number, color: '#E5A967' },
-  { tag: tags.comment, color: '#53685B', fontStyle: 'italic' },
+  { tag: tags.comment, color: '#8B9C90', fontStyle: 'italic' },
   { tag: tags.variableName, color: '#C1C497' },
   { tag: tags.function(tags.variableName), color: '#88D4B0' },
 ]);
 
 export const omarchyMarkdownHighlighting = syntaxHighlighting(markdownHighlightStyle, { fallback: true });
+
