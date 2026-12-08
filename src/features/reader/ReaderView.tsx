@@ -122,6 +122,25 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Cuộn tới một heading trong tài liệu đang mở (mục lục của .md).
+  //
+  // Cuộn thủ công thay vì gọi scrollIntoView để không phụ thuộc hỗ trợ
+  // smooth-scroll của webview và để giữ nguyên vị trí của khung đọc.
+  const jumpToAnchor = useCallback((anchor: string) => {
+    const container = scrollRef.current;
+    if (!container) return;
+    const el = document.getElementById(anchor);
+    if (!el) {
+      onNotify(`Không tìm thấy mục "${anchor}" trong tài liệu`, 'error');
+      return;
+    }
+    const top =
+      el.getBoundingClientRect().top -
+      container.getBoundingClientRect().top +
+      container.scrollTop;
+    container.scrollTo({ top, behavior: 'smooth' });
+  }, [onNotify]);
+
   // Track scroll progress
   const handleScroll = () => {
     if (!scrollRef.current) return;
@@ -231,6 +250,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           toc={session.toc}
           currentChapterIndex={currentChapterIndex}
           onSelect={loadChapter}
+          onJumpToAnchor={jumpToAnchor}
           onClose={() => setIsTocOpen(false)}
           isTocOpen={isTocOpen}
           themeStyles={themeStyles}
