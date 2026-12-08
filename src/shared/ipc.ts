@@ -20,6 +20,7 @@ import type {
   KualPackageInfo,
   OmarchyTheme,
   OpenTarget,
+  TextWord,
   ReaderChapter,
   ReaderSession,
   TransferResult,
@@ -70,6 +71,18 @@ export interface InstallKualInput extends KindleLink {
  */
 export const openDocument = (path: string) =>
   invoke<OpenTarget>('open_document', { path });
+
+// --- Lớp chữ PDF ---
+
+/**
+ * Lớp chữ của một trang PDF (đánh số từ 1).
+ *
+ * Trang được vẽ thành ảnh nên mặc định không chọn/copy được; hàm này trả từng
+ * từ kèm toạ độ **tỉ lệ 0..1** để phủ một lớp trong suốt lên ảnh. PDF scan trả
+ * mảng rỗng — đó là dữ liệu, không phải lỗi.
+ */
+export const getPdfText = (path: string, page: number) =>
+  invoke<TextWord[]>('get_pdf_text', { path, page });
 
 /**
  * Tệp được chỉ định khi khởi động (`kareader ./note.md` hoặc "Open with").

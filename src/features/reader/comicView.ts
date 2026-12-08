@@ -29,12 +29,14 @@ export function imageMaxWidth(
   frameWidth: number,
   frameHeight: number,
   pageAspect: number,
-): number | undefined {
-  if (fit === 'page') return undefined;
-  if (fit === 'width') return Math.max(1, Math.round(frameWidth));
-  // fit theo chiều cao: bề rộng suy từ tỉ lệ trang.
-  const byHeight = frameHeight * (pageAspect > 0 ? pageAspect : 1);
-  return Math.max(1, Math.round(Math.min(byHeight, frameWidth)));
+): number {
+  const aspect = pageAspect > 0 ? pageAspect : 1;
+  const byWidth = frameWidth;
+  const byHeight = frameHeight * aspect;
+  // 'page' phải vừa CẢ HAI chiều. Trước đây nó trả `undefined` để CSS lo bằng
+  // `max-height:100%`, nhưng khung là flex + `items-start` nên phần trăm chiều
+  // cao không quy chiếu được → trang cao bị cắt đúng như thấy khi kiểm tay.
+  return Math.max(1, Math.round(fit === 'width' ? byWidth : Math.min(byWidth, byHeight)));
 }
 
 /**

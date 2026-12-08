@@ -6,6 +6,7 @@
 //! Test nào ghi nhận hành vi còn SAI được đánh dấu `CHAR-BUG <mã>` và trỏ
 //! tới `docs/audit/2026-11-26-codebase-audit.md`.
 
+mod pdf_text_layer;
 mod platform;
 mod reader;
 

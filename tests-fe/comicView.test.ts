@@ -17,8 +17,15 @@ test('fit height suy bề rộng từ tỉ lệ trang, không vượt khung', ()
   assert.equal(imageMaxWidth('height', 800, 1000, 2), 800);
 });
 
-test('fit page để CSS lo, không trả số', () => {
-  assert.equal(imageMaxWidth('page', 800, 1000, 1.4), undefined);
+test('fit page vừa cả hai chiều, không tràn', () => {
+  // Trang cao (aspect < 1): bị giới hạn bởi chiều cao khung.
+  assert.equal(imageMaxWidth('page', 800, 1000, 0.7), 700);
+  // Trang rộng (aspect > 1): bị giới hạn bởi chiều rộng khung.
+  assert.equal(imageMaxWidth('page', 800, 400, 3), 800);
+});
+
+test('fit width luôn lấp đầy khung ngang, kể cả trang rất cao', () => {
+  assert.equal(imageMaxWidth('width', 800, 400, 0.3), 800);
 });
 
 test('khung 0 không sinh NaN hay số âm', () => {

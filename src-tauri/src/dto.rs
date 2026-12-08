@@ -117,6 +117,16 @@ pub struct OpenTarget {
     pub content: Option<String>,
 }
 
+/// Một từ trong lớp chữ của trang PDF, toạ độ **tỉ lệ 0..1** của trang.
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct TextWord {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub text: String,
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct ReaderTocItem {
     pub title: String,

@@ -7,5 +7,6 @@ pub mod markdown;
 pub mod mime;
 pub mod page_order;
 pub mod pdf;
+pub mod pdf_text;
 pub mod session;
 pub mod txt;

@@ -4,10 +4,13 @@
 //! `lib.rs::get_pdf_info` (dùng cho scan thư viện). Nhát sau sẽ bọc sau trait
 //! `PdfRenderer` để thay được bằng backend cross-platform (pdfium/mupdf).
 
+use super::pdf_text;
 use crate::{ReaderChapter, ReaderTocItem};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
+use std::collections::HashMap;
 
 /// Bề rộng cột đọc mặc định (khớp `READER_WIDTH_CLASS.normal` ở frontend).
 ///
@@ -54,6 +57,10 @@ pub fn chapter(path: &Path, chapter_index: usize) -> Result<ReaderChapter, Strin
     let target_page = (chapter_index + 1).min(total_pages).max(1);
     ensure_rendered(path, target_page, total_pages)?;
 
+    // Trang kế/trước được render sẵn ở nền: lật trang là gần như tức thì thay vì
+    // chờ `pdftoppm` (đo được ~70 ms/trang). Không chặn đường trả về.
+    prefetch_neighbors(path, target_page, total_pages);
+
     Ok(ReaderChapter {
         // Giữ nguyên hành vi cũ: `chapter_index` trả về là index được yêu cầu,
         // còn tiêu đề dùng số trang 1-based.
@@ -63,6 +70,71 @@ pub fn chapter(path: &Path, chapter_index: usize) -> Result<ReaderChapter, Strin
         html: String::new(),
         page_src: Some(page_src(target_page)),
     })
+}
+
+/// Render trước trang kế và trang trước trên một luồng nền.
+///
+/// Chỉ render những trang **chưa có trong cache**; đường trả về của `chapter`
+/// không chờ việc này.
+fn prefetch_neighbors(path: &Path, current_1_based: usize, total_pages: usize) {
+    let mut targets: Vec<usize> = Vec::with_capacity(2);
+    if current_1_based < total_pages {
+        targets.push(current_1_based + 1);
+    }
+    if current_1_based > 1 {
+        targets.push(current_1_based - 1);
+    }
+    if targets.is_empty() {
+        return;
+    }
+    let path = path.to_path_buf();
+    std::thread::spawn(move || {
+        for page in targets {
+            let _ = ensure_rendered(&path, page, total_pages);
+        }
+    });
+}
+
+/// Lớp chữ của một trang, dạng từ kèm toạ độ tỉ lệ 0..1.
+///
+/// Trả `vec![]` cho PDF scan (không có chữ) — UI hiểu là "trang này chỉ có ảnh",
+/// không phải lỗi.
+pub fn text_layer(path: &Path, page_1_based: usize) -> Result<Vec<pdf_text::TextWord>, String> {
+    let key = (crate::shared::cache::file_key(path), page_1_based);
+    if let Ok(cache) = text_cache().lock() {
+        if let Some(hit) = cache.get(&key) {
+            return Ok(hit.clone());
+        }
+    }
+
+    let page = page_1_based.max(1).to_string();
+    let output = Command::new("pdftotext")
+        .args(["-f", &page, "-l", &page, "-bbox-layout"])
+        .arg(path)
+        .arg("-")
+        .output()
+        .map_err(|e| format!("Không thể chạy pdftotext: {}", e))?;
+
+    if !output.status.success() {
+        return Err("Không bóc được chữ của trang PDF".to_string());
+    }
+
+    let xml = String::from_utf8_lossy(&output.stdout);
+    let words = pdf_text::parse_bbox(&xml).map(|g| g.words).unwrap_or_default();
+
+    if let Ok(mut cache) = text_cache().lock() {
+        cache.insert(key, words.clone());
+    }
+    Ok(words)
+}
+
+/// Khoá cache lớp chữ: (file key của đường dẫn, số trang).
+type TextCacheKey = (String, usize);
+type TextCache = Mutex<HashMap<TextCacheKey, Vec<pdf_text::TextWord>>>;
+
+fn text_cache() -> &'static TextCache {
+    static CACHE: std::sync::OnceLock<TextCache> = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 fn page_cache_path(path: &Path, page_1_based: usize, dpi: u32) -> PathBuf {
@@ -93,6 +165,9 @@ fn ensure_rendered(path: &Path, page_1_based: usize, _total_pages: usize) -> Res
     Ok(())
 }
 
+/// Bộ đếm cho tên tệp tạm khi render: mỗi lần render một tên riêng.
+static TEMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// Bytes JPEG của một trang, đọc từ cache hoặc render rồi cache lại.
 pub fn page_jpeg_at(path: &Path, page_1_based: usize, dpi: u32) -> Result<Vec<u8>, String> {
     let cached = page_cache_path(path, page_1_based, dpi);
@@ -100,10 +175,16 @@ pub fn page_jpeg_at(path: &Path, page_1_based: usize, dpi: u32) -> Result<Vec<u8
     let bytes = if cached.exists() {
         fs::read(&cached).map_err(|e| e.to_string())?
     } else {
-        // Prefix tạm nằm cùng thư mục cache (không dùng /tmp: tránh race giữa 2
-        // invoke đồng thời và tránh symlink attack qua tên file đoán được).
+        // Prefix tạm nằm cùng thư mục cache và **duy nhất cho mỗi lần render**.
+        //
+        // Bản cũ chỉ dùng PID, nên hai lần render cùng một trang (ví dụ prefetch
+        // nền và lệnh chính, hoặc hai invoke song song) ghi chồng lên cùng một
+        // tệp tạm: một bên rename mất tệp của bên kia và trả lỗi
+        // "Lỗi kết xuất trang PDF sang hình ảnh". Bộ đếm nguyên tử làm mỗi lần
+        // render có tên riêng, nên đường nào thắng cũng đúng.
         let stem = cached.with_extension("");
-        let temp_prefix = format!("{}.{}.part", stem.display(), std::process::id());
+        let seq = TEMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let temp_prefix = format!("{}.{}.{}.part", stem.display(), std::process::id(), seq);
         let produced = PathBuf::from(format!("{}.jpg", temp_prefix));
         let page = page_1_based.to_string();
         let dpi = dpi.to_string();

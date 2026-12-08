@@ -268,6 +268,30 @@ fn open_book_reader_blocking(path: String) -> Result<ReaderSession, String> {
     crate::features::reader::dispatch::open(&path)
 }
 
+/// Lớp chữ của một trang PDF (1-based), để chọn/copy/tìm được chữ trên trang
+/// đã vẽ thành ảnh. PDF scan trả mảng rỗng — đó không phải lỗi.
+#[tauri::command]
+async fn get_pdf_text(
+    path: String,
+    page: usize,
+) -> Result<Vec<TextWord>, AppError> {
+    crate::shared::blocking::run(move || {
+        crate::features::reader::pdf::text_layer(std::path::Path::new(&path), page).map(|words| {
+            words
+                .into_iter()
+                .map(|w| TextWord {
+                    x: w.x,
+                    y: w.y,
+                    w: w.w,
+                    h: w.h,
+                    text: w.text,
+                })
+                .collect()
+        })
+    })
+    .await
+}
+
 #[tauri::command]
 async fn get_book_chapter(path: String, chapter_index: usize) -> Result<ReaderChapter, AppError> {
     crate::shared::blocking::run(move || get_book_chapter_blocking(path, chapter_index))
@@ -310,6 +334,7 @@ pub fn run() {
             initial_document_path,
             open_book_reader,
             get_book_chapter,
+            get_pdf_text,
             inspect_kual_zip,
             install_kual_extension
         ])

@@ -7,6 +7,15 @@ export interface FormatInfo {
   in_library: boolean;
 }
 
+/** Một từ trong lớp chữ PDF, toạ độ tỉ lệ 0..1 của trang. */
+export interface TextWord {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  text: string;
+}
+
 /** Kết quả `open_document`: mở tệp theo đường dẫn, không chép vào thư viện. */
 export interface OpenTarget {
   path: string;

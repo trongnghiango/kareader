@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { getBookChapter } from '../../shared/ipc';
+import { getBookChapter, getPdfText } from '../../shared/ipc';
 import { ChevronLeft, ChevronRight, Minimize2, RefreshCw } from 'lucide-react';
-import { ReaderSession, AppSettings } from '../../types';
+import { ReaderSession, AppSettings, TextWord } from '../../types';
 import { ReaderHeader } from './components/ReaderHeader';
 import { TocDrawer } from './components/TocDrawer';
 import { ReaderCss } from './components/ReaderCss';
@@ -64,6 +64,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   // URL ảnh của trang đang xem. Khởi tạo từ phiên; mỗi lần chuyển trang thì
   // `loadChapter` trả về `page_src` mới và ghi vào state.
   const [pageSrc, setPageSrc] = useState<string>(session.page_src ?? '');
+  // Lớp chữ của trang PDF đang xem (rỗng với CBZ hoặc PDF scan).
+  const [words, setWords] = useState<TextWord[]>([]);
 
   // Load a chapter by index
   const loadChapter = useCallback(
@@ -74,7 +76,14 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         const res = await getBookChapter(session.path, idx);
         setCurrentChapterIndex(res.chapter_index);
         setChapterHtml(res.html);
-        if (res.page_src) setPageSrc(res.page_src);
+            if (res.page_src) setPageSrc(res.page_src);
+
+        // Lớp chữ: chỉ PDF. Không chặn hiển thị — trang ảnh đã sẵn sàng trước.
+        if (session.format === 'pdf') {
+          getPdfText(session.path, res.chapter_index + 1)
+            .then(setWords)
+            .catch(() => setWords([]));
+        }
         if (scrollRef.current) {
           scrollRef.current.scrollTop = 0;
         }
@@ -94,6 +103,17 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   // lại khởi tạo từ `savedPos` cho MỌI định dạng. Hệ quả: mở lại một CBZ dài,
   // nhãn ghi "Trang 14/14" trong khi màn hình vẫn hiện trang 1 — đúng thứ vừa
   // thấy khi kiểm tay. Điều kiện đúng là "có nhiều hơn một trang".
+  // Lớp chữ của trang PDF mở đầu tiên. `loadChapter` chỉ chạy khi có vị trí đã
+  // lưu, nên trang 1 cần nạp riêng ở đây; nếu không, lần mở đầu tiên của một
+  // PDF sẽ không chọn/copy được chữ cho tới khi người dùng lật trang.
+  useEffect(() => {
+    if (session.format !== 'pdf') return;
+    getPdfText(session.path, currentChapterIndex + 1)
+      .then(setWords)
+      .catch(() => setWords([]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session.path, session.format]);
+
   useEffect(() => {
     if (session.total_chapters > 1 && savedPos?.chapterIndex) {
       loadChapter(savedPos.chapterIndex);
@@ -233,6 +253,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                 onChangePrefs={prefs.setComic}
                 onNavigate={loadChapter}
                 loading={loadingChapter}
+                words={session.format === 'pdf' ? words : undefined}
               />
             </div>
           ) : (

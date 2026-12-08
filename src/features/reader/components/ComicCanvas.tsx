@@ -19,6 +19,8 @@ import {
   pageLabel,
   stepPage,
 } from '../comicView';
+import { TextLayer } from './TextLayer';
+import type { TextWord } from '../../../types';
 
 interface ComicCanvasProps {
   /** URL ảnh của trang hiện tại, ví dụ `book://localhost/cbz/3`. */
@@ -30,6 +32,8 @@ interface ComicCanvasProps {
   onNavigate: (nextIndex: number) => void;
   /** Đang tải trang: hiện lớp mờ thay vì khung trắng. */
   loading?: boolean;
+  /** Lớp chữ (chỉ PDF): cho phép chọn/copy chữ trên trang đã vẽ thành ảnh. */
+  words?: TextWord[];
 }
 
 const FIT_LABEL: Record<ComicFit, string> = {
@@ -46,6 +50,7 @@ export const ComicCanvas: React.FC<ComicCanvasProps> = ({
   onChangePrefs,
   onNavigate,
   loading = false,
+  words,
 }) => {
   const frameRef = useRef<HTMLDivElement>(null);
   const [frame, setFrame] = useState({ width: 0, height: 0 });
@@ -70,7 +75,7 @@ export const ComicCanvas: React.FC<ComicCanvasProps> = ({
   const usableWidth = Math.max(0, frame.width - FRAME_PADDING * 2);
   const usableHeight = Math.max(0, frame.height - FRAME_PADDING * 2);
   const baseWidth = imageMaxWidth(prefs.fit, usableWidth, usableHeight, aspect);
-  const width = baseWidth === undefined ? undefined : baseWidth * zoom;
+  const width = baseWidth * zoom;
 
   const go = (delta: 1 | -1) => {
     // Hướng hiệu dụng sau khi đảo chiều; dùng chung cho cả bật/tắt nút và nhảy.
@@ -175,6 +180,7 @@ export const ComicCanvas: React.FC<ComicCanvasProps> = ({
         ref={frameRef}
         className="flex-1 min-h-0 overflow-auto flex items-start justify-center p-4"
       >
+        <div className="relative shrink-0" style={{ width: `${width}px` }}>
         <img
           key={src}
           src={src}
@@ -187,12 +193,10 @@ export const ComicCanvas: React.FC<ComicCanvasProps> = ({
             }
           }}
           className={`select-none ${loading ? 'opacity-40' : 'opacity-100'} transition-opacity duration-100`}
-          style={
-            width === undefined
-              ? { maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }
-              : { width: `${width}px`, maxWidth: 'none' }
-          }
+          style={{ width: '100%', height: 'auto', display: 'block' }}
         />
+        {words && words.length > 0 && <TextLayer words={words} />}
+        </div>
       </div>
     </div>
   );
