@@ -1,8 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from 'react';
-import { isTauri } from '@tauri-apps/api/core';
-import { importFileToLibrary, initialDocumentPath, openBookReader, openDocument, readTextFile } from './shared/ipc';
+import { importFileToLibrary, openBookReader, readTextFile } from './shared/ipc';
 import { QuickOpen } from './features/document/QuickOpen';
-import { getCurrentWindow } from '@tauri-apps/api/window';
+import { useOpenTarget, useWindowDrop } from './features/document/useOpenTarget';
 import { CornerHUD } from './features/hud/CornerHUD';
 import type { EditorViewRef } from './components/EditorView';
 import { LibraryView } from './components/LibraryView';
@@ -15,7 +14,7 @@ import { KualInstallModal } from './features/kual/KualInstallModal';
 import { useKual } from './features/kual/useKual';
 import { useLibrary } from './features/library/useLibrary';
 import { useDocument } from './features/document/useDocument';
-import { AppSettings, BookMetadata, OpenTarget, ReaderSession } from './types';
+import { AppSettings, BookMetadata, ReaderSession } from './types';
 import { CheckCircle2, AlertCircle, X, Upload } from 'lucide-react';
 
 // CodeMirror 6 + markdown parser ~ nửa bundle. Chỉ tải khi thật sự mở editor
@@ -102,91 +101,49 @@ export const App: React.FC = () => {
 
   }, [library.refreshLibrary]);
 
-  // Drag and drop file listener
-  useEffect(() => {
-    if (!isTauri()) return;
-
-    let unlisten: (() => void) | undefined;
-    try {
-      getCurrentWindow()
-        .onDragDropEvent(async (event) => {
-          if (event.payload.type === 'enter' || event.payload.type === 'over') {
-            setIsDragging(true);
-          } else if (event.payload.type === 'leave') {
-            setIsDragging(false);
-          } else if (event.payload.type === 'drop') {
-            setIsDragging(false);
-            const paths = event.payload.paths;
-            if (paths && paths.length > 0) {
-              // Intercept single .zip dropped to check if it's a KUAL extension package
-              if (paths.length === 1 && paths[0].toLowerCase().endsWith('.zip')) {
-                try {
-                  notify(`Đang phân tích gói KUAL: ${paths[0].split('/').pop()}...`, 'success');
-                  await kual.openFromPath(paths[0]);
-                  return;
-                } catch {
-                  // Not a KUAL package, fallback to regular library import
-                }
-              }
-
-              // Kéo-thả MỘT tệp = "mở tệp" (không copy), giống editor khác.
-              // Thả nhiều tệp = nạp cả loạt vào thư viện. Payload drag-drop của
-              // Tauri không mang thông tin phím bổ trợ, nên số tệp là tín hiệu.
-              if (paths.length === 1) {
-                try {
-                  const target = await openDocument(paths[0]);
-                  handleOpenTarget(target);
-                  notify(`Đã mở: ${target.filename}`, 'success');
-                  return;
-                } catch (err: any) {
-                  notify(`Không mở được: ${String(err)}`, 'error');
-                  return;
-                }
-              }
-
-              notify(`Đang nạp ${paths.length} file vào thư viện...`, 'success');
-              let firstImportedPath = '';
-              for (const p of paths) {
-                try {
-                  const dest = await importFileToLibrary(p);
-                  if (!firstImportedPath) firstImportedPath = dest;
-                } catch (err: any) {
-                  notify(`Lỗi nạp ${p}: ${String(err)}`, 'error');
-                }
-              }
-              notify(`Đã nạp thành công các tệp vào thư viện!`, 'success');
-              library.refreshLibrary();
-
-              // Open markdown directly if dropped
-              if (
-                firstImportedPath &&
-                (firstImportedPath.endsWith('.md') || firstImportedPath.endsWith('.txt'))
-              ) {
-                try {
-                  const content = await readTextFile(firstImportedPath);
-                  const fname = firstImportedPath.split('/').pop() || 'tai-lieu.md';
-                  doc.openContent(firstImportedPath, fname, content);
-                  setCurrentTab('editor');
-                  notify(`Đã mở trực tiếp "${fname}" vào trình soạn thảo`, 'success');
-                } catch {
-                  // Ignore
-                }
-              }
-            }
-          }
+  // Mở tệp từ mọi đường vào: palette, kéo-thả, `kareader file.md`.
+  const openTarget = useOpenTarget({
+    notify,
+    setCurrentTab,
+    onOpenInEditor: (path, filename, content) => doc.openContent(path, filename, content),
+    onOpenInReader: (target) => {
+      openBookReader(target.path)
+        .then((session) => {
+          setReadingSession(session);
+          setCurrentTab('reader');
         })
-        .then((fn) => {
-          unlisten = fn;
-        })
-        .catch(() => {});
-    } catch {
-      // Ignore
-    }
+        .catch((e: any) => notify(`Không thể mở: ${String(e)}`, 'error'));
+    },
+    onDroppedZip: (path) => kual.openFromPath(path),
+    onDroppedMany: async (paths) => {
+      notify(`Đang nạp ${paths.length} file vào thư viện...`, 'success');
+      let first = '';
+      for (const p of paths) {
+        try {
+          const dest = await importFileToLibrary(p);
+          if (!first) first = dest;
+        } catch (err: any) {
+          notify(`Lỗi nạp ${p}: ${String(err)}`, 'error');
+        }
+      }
+      notify('Đã nạp xong các tệp vào thư viện', 'success');
+      library.refreshLibrary();
 
-    return () => {
-      if (unlisten) unlisten();
-    };
-  }, [notify, library.refreshLibrary]);
+      // Tệp văn bản vừa nạp: mở luôn cho người dùng thấy kết quả.
+      if (first && (first.endsWith('.md') || first.endsWith('.txt'))) {
+        try {
+          const content = await readTextFile(first);
+          const fname = first.split('/').pop() || 'tai-lieu.md';
+          doc.openContent(first, fname, content);
+          setCurrentTab('editor');
+        } catch {
+          // Đã báo lỗi nạp ở trên; không cần lặp lại.
+        }
+      }
+    },
+  });
+
+  useWindowDrop(openTarget.handleDrop, setIsDragging);
 
   // Save Settings
   const handleSaveSettings = async (newSettings: AppSettings) => {
@@ -226,39 +183,6 @@ export const App: React.FC = () => {
     doc.setSaveStatus(`Đã gửi KOReader (${modeStr})`);
     library.refreshLibrary();
   };
-
-  // Mở tệp theo đường dẫn (palette Ctrl+P, drag-drop, tham số dòng lệnh).
-  // Không chép vào thư viện: mở đúng tệp người dùng trỏ tới.
-  const handleOpenTarget = useCallback(
-    (target: OpenTarget) => {
-      if (target.viewer === 'paged' || (target.viewer === 'flow' && !target.can_edit)) {
-        openBookReader(target.path)
-          .then((session) => {
-            setReadingSession(session);
-            setCurrentTab('reader');
-          })
-          .catch((e: any) => notify(`Không thể mở: ${String(e)}`, 'error'));
-        return;
-      }
-      if (target.content == null) {
-        notify(`Không đọc được nội dung tệp: ${target.filename}`, 'error');
-        return;
-      }
-      doc.openContent(target.path, target.filename, target.content);
-      setCurrentTab('editor');
-    },
-    [doc, notify],
-  );
-
-  // Mở tệp được chỉ định lúc khởi động (`kareader file.md`, "Open with").
-  useEffect(() => {
-    initialDocumentPath()
-      .then((path) => {
-        if (!path) return;
-        return openDocument(path).then(handleOpenTarget);
-      })
-      .catch((e: any) => notify(`Không mở được tệp khởi động: ${String(e)}`, 'error'));
-  }, [handleOpenTarget, notify]);
 
   // Open Book in Reader
   const handleOpenBook = async (book: BookMetadata) => {
@@ -355,7 +279,7 @@ export const App: React.FC = () => {
       <QuickOpen
         isOpen={isQuickOpen}
         onClose={() => setIsQuickOpen(false)}
-        onOpened={handleOpenTarget}
+        onOpened={openTarget.openTarget}
         onNotify={notify}
       />
 
