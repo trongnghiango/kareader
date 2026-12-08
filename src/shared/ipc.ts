@@ -15,6 +15,7 @@ import { invoke } from '@tauri-apps/api/core';
 import type {
   AppSettings,
   BookMetadata,
+  FormatInfo,
   KualInstallResult,
   KualPackageInfo,
   OmarchyTheme,
@@ -57,6 +58,23 @@ export interface InstallKualInput extends KindleLink {
   zipPath: string;
   preserveDb: boolean;
 }
+
+// --- Bảng định dạng (nguồn duy nhất) ---
+
+/**
+ * Danh sách đuôi file app hiểu. Frontend KHÔNG tự khai báo lại: chips lọc,
+ * filter hộp thoại và nhãn "sửa được" đều đọc từ đây, nên thêm định dạng chỉ
+ * cần sửa `src-tauri/src/features/reader/formats.rs`.
+ */
+export const listFormats = () => invoke<FormatInfo[]>('list_formats');
+
+/** Đuôi file mở được trong editor (md/markdown/txt). */
+export const editableExtensions = (formats: FormatInfo[]) =>
+  formats.filter((f) => f.can_edit).map((f) => f.ext);
+
+/** Đuôi file quét vào thư viện. */
+export const libraryExtensions = (formats: FormatInfo[]) =>
+  formats.filter((f) => f.in_library).map((f) => f.ext);
 
 // --- Theme & font ---
 

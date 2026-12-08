@@ -10,6 +10,7 @@ mod platform;
 mod reader;
 
 use crate::*;
+use std::fs;
 
 pub(crate) fn resolve_test_file(filename: &str) -> Option<String> {
     let xdg_path = crate::settings::default_data_dir().join(filename);

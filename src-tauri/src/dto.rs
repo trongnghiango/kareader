@@ -84,6 +84,17 @@ pub struct TransferResult {
     pub message: String,
 }
 
+/// Một dòng trong bảng định dạng, để frontend không phải tự khai báo lại
+/// danh sách đuôi file (chips lọc, filter dialog, nhãn "sửa được").
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct FormatInfo {
+    pub ext: String,
+    /// "flow" | "paged" | "unsupported" — frontend chọn component theo giá trị này.
+    pub viewer: String,
+    pub can_edit: bool,
+    pub in_library: bool,
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct ReaderTocItem {
     pub title: String,

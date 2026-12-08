@@ -281,6 +281,7 @@ export const App: React.FC = () => {
         ) : (
           <LibraryView
               books={books}
+              formats={library.formats}
               settings={settings}
               loading={library.loadingBooks}
               mode={currentTab === 'kindle' ? 'kindle' : 'local'}

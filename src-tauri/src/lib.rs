@@ -1,5 +1,4 @@
 use tauri::Manager;
-use std::fs;
 use std::path::{Path, PathBuf};
 use crate::features::sync::service as sync_service;
 use state::AppState;
@@ -207,6 +206,24 @@ async fn export_markdown_to_epub(
 
 
 
+/// Bảng định dạng là nguồn duy nhất; frontend đọc từ đây thay vì tự liệt kê.
+#[tauri::command]
+fn list_formats() -> Vec<FormatInfo> {
+    crate::features::reader::formats::FORMATS
+        .iter()
+        .map(|f| FormatInfo {
+            ext: f.ext.to_string(),
+            viewer: match f.viewer {
+                crate::features::reader::formats::Viewer::Flow => "flow".to_string(),
+                crate::features::reader::formats::Viewer::Paged => "paged".to_string(),
+                crate::features::reader::formats::Viewer::Unsupported => "unsupported".to_string(),
+            },
+            can_edit: f.can_edit,
+            in_library: f.in_library,
+        })
+        .collect()
+}
+
 #[tauri::command]
 async fn open_book_reader(path: String) -> Result<ReaderSession, AppError> {
     crate::shared::blocking::run(move || open_book_reader_blocking(path))
@@ -214,97 +231,7 @@ async fn open_book_reader(path: String) -> Result<ReaderSession, AppError> {
 }
 
 fn open_book_reader_blocking(path: String) -> Result<ReaderSession, String> {
-    use crate::features::reader;
-
-    let p = Path::new(&path);
-    if !p.exists() {
-        return Err(format!("Tệp không tồn tại: {}", path));
-    }
-    let ext = p
-        .extension()
-        .and_then(|s| s.to_str())
-        .unwrap_or("")
-        .to_lowercase();
-    let filename = p
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .to_string();
-
-    if ext == "epub" {
-        let book = reader::epub::open(p, &filename)?;
-        Ok(ReaderSession {
-            path,
-            filename,
-            title: book.title,
-            author: book.author,
-            format: ext,
-            total_chapters: book.total_chapters,
-            current_chapter: 0,
-            toc: book.toc,
-            chapter_html: book.first_chapter_html,
-            raw_text: None,
-        })
-    } else if ext == "md" {
-        let content = fs::read_to_string(p).map_err(|e| e.to_string())?;
-        let doc = reader::markdown::parse(&filename, &content);
-        Ok(ReaderSession {
-            path,
-            filename,
-            title: doc.title,
-            author: "Tài liệu Markdown".to_string(),
-            format: ext,
-            total_chapters: 1,
-            current_chapter: 0,
-            toc: doc.toc,
-            chapter_html: doc.html,
-            raw_text: Some(content),
-        })
-    } else if ext == "cbz" {
-        let book = reader::cbz::open(p)?;
-        let title = filename.clone();
-        Ok(ReaderSession {
-            path,
-            filename,
-            title,
-            author: "Manga / Truyện tranh".to_string(),
-            format: ext,
-            total_chapters: book.total_pages,
-            current_chapter: 0,
-            toc: book.toc,
-            chapter_html: book.first_page_html,
-            raw_text: None,
-        })
-    } else if ext == "pdf" {
-        let book = reader::pdf::open(p)?;
-        Ok(ReaderSession {
-            path,
-            filename,
-            title: book.title,
-            author: book.author,
-            format: ext,
-            total_chapters: book.total_pages,
-            current_chapter: 0,
-            toc: book.toc,
-            chapter_html: book.first_page_html,
-            raw_text: None,
-        })
-    } else {
-        let doc = reader::txt::open(p)?;
-        let title = filename.clone();
-        Ok(ReaderSession {
-            path,
-            filename,
-            title,
-            author: "Tài liệu văn bản".to_string(),
-            format: ext,
-            total_chapters: 1,
-            current_chapter: 0,
-            toc: doc.toc,
-            chapter_html: doc.html,
-            raw_text: Some(doc.raw),
-        })
-    }
+    crate::features::reader::dispatch::open(&path)
 }
 
 #[tauri::command]
@@ -314,32 +241,7 @@ async fn get_book_chapter(path: String, chapter_index: usize) -> Result<ReaderCh
 }
 
 fn get_book_chapter_blocking(path: String, chapter_index: usize) -> Result<ReaderChapter, String> {
-    use crate::features::reader;
-
-    let p = Path::new(&path);
-    if !p.exists() {
-        return Err(format!("Tệp không tồn tại: {}", path));
-    }
-    let ext = p
-        .extension()
-        .and_then(|s| s.to_str())
-        .unwrap_or("")
-        .to_lowercase();
-
-    if ext == "epub" {
-        reader::epub::chapter(p, chapter_index)
-    } else if ext == "cbz" {
-        reader::cbz::chapter(p, chapter_index)
-    } else if ext == "pdf" {
-        reader::pdf::chapter(p, chapter_index)
-    } else {
-        // md/txt: toàn bộ tài liệu là một "chương" duy nhất.
-        open_book_reader_blocking(path).map(|s| ReaderChapter {
-            chapter_index: 0,
-            title: s.title,
-            html: s.chapter_html,
-        })
-    }
+    crate::features::reader::dispatch::chapter(&path, chapter_index)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -369,6 +271,7 @@ pub fn run() {
             import_file_to_library,
             scan_library,
             export_markdown_to_epub,
+            list_formats,
             open_book_reader,
             get_book_chapter,
             inspect_kual_zip,

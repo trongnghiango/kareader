@@ -52,7 +52,8 @@ pub fn scan(
                 .unwrap_or("")
                 .to_lowercase();
 
-            if ["epub", "pdf", "mobi", "md", "txt", "cbz"].contains(&ext.as_str()) {
+            // Danh sách định dạng chỉ tồn tại trong `reader/formats.rs`.
+            if crate::shared::formats::spec_for_ext(&ext).is_some() {
                 // Key = (path, size, mtime): file không đổi ⇒ dùng lại metadata,
                 // không mở lại EPUB/CBZ/PDF và không base64 lại cover.
                 let cache_key = crate::shared::cache::file_key(&p);
@@ -90,7 +91,7 @@ pub fn scan(
                     author = "Truyện tranh / Manga".to_string();
                     description = "Tệp truyện tranh CBZ".to_string();
                     cover_data_url = meta::cbz_cover(&p);
-                } else if ext == "md" || ext == "txt" {
+                } else if ext == "md" || ext == "markdown" || ext == "txt" {
                     if let Ok(content) = fs::read_to_string(&p) {
                         for line in content.lines().take(5) {
                             let trimmed = line.trim();

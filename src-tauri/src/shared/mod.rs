@@ -3,6 +3,7 @@
 
 pub mod blocking;
 pub mod cache;
+pub mod formats;
 pub mod html;
 pub mod known_hosts;
 pub mod pdf;

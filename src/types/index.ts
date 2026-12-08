@@ -1,3 +1,12 @@
+/** Một dòng của bảng định dạng do Rust trả về (`list_formats`). */
+export interface FormatInfo {
+  ext: string;
+  /** "flow" (cuộn dọc) | "paged" (từng trang) | "unsupported" (chưa đọc được). */
+  viewer: 'flow' | 'paged' | 'unsupported';
+  can_edit: boolean;
+  in_library: boolean;
+}
+
 export interface BookMetadata {
   id: string;
   path: string;

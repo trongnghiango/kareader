@@ -3,17 +3,21 @@
  *
  * Toàn bộ chi phí quét nằm ở Rust (`features/library/service.rs`, có cache theo
  * mtime); hook này chỉ giữ state và phát toast lỗi.
+ *
+ * Danh sách đuôi file **không** khai báo ở đây: lấy từ `list_formats` để
+ * thêm định dạng chỉ cần sửa một dòng trong `reader/formats.rs`.
  */
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
-import type { BookMetadata } from '../../types';
-import { importFileToLibrary, scanLibrary } from '../../shared/ipc';
+import type { BookMetadata, FormatInfo } from '../../types';
+import { importFileToLibrary, libraryExtensions, listFormats, scanLibrary } from '../../shared/ipc';
 
 type Notify = (msg: string, type?: 'success' | 'error') => void;
 
 export interface LibraryApi {
   books: BookMetadata[];
+  formats: FormatInfo[];
   loadingBooks: boolean;
   refreshLibrary: () => Promise<void>;
   importDialog: () => Promise<void>;
@@ -22,7 +26,15 @@ export interface LibraryApi {
 
 export function useLibrary({ notify }: { notify: Notify }): LibraryApi {
   const [books, setBooks] = useState<BookMetadata[]>([]);
+  const [formats, setFormats] = useState<FormatInfo[]>([]);
   const [loadingBooks, setLoadingBooks] = useState(false);
+
+  // Bảng định dạng là dữ liệu tĩnh của app: nạp một lần.
+  useEffect(() => {
+    listFormats()
+      .then(setFormats)
+      .catch(() => setFormats([]));
+  }, []);
 
   const refreshLibrary = useCallback(async () => {
     setLoadingBooks(true);
@@ -41,7 +53,7 @@ export function useLibrary({ notify }: { notify: Notify }): LibraryApi {
     try {
       const selected = await open({
         multiple: false,
-        filters: [{ name: 'Ebooks & Docs', extensions: ['epub', 'pdf', 'md', 'txt', 'mobi', 'cbz'] }],
+        filters: [{ name: 'Sách & tài liệu', extensions: libraryExtensions(formats) }],
       });
       if (selected && typeof selected === 'string') {
         notify('Đang sao chép file vào thư viện...', 'success');
@@ -52,7 +64,7 @@ export function useLibrary({ notify }: { notify: Notify }): LibraryApi {
     } catch (e: any) {
       notify(`Lỗi nhập file: ${String(e)}`, 'error');
     }
-  }, [notify, importPath, refreshLibrary]);
+  }, [notify, importPath, refreshLibrary, formats]);
 
-  return { books, loadingBooks, refreshLibrary, importDialog, importPath };
+  return { books, formats, loadingBooks, refreshLibrary, importDialog, importPath };
 }

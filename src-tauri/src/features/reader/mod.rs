@@ -1,6 +1,8 @@
 pub mod assets;
 pub mod cbz;
+pub mod dispatch;
 pub mod epub;
+pub mod formats;
 pub mod markdown;
 pub mod mime;
 pub mod pdf;

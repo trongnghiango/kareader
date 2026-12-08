@@ -2,10 +2,12 @@ import React, { useState, useMemo, useDeferredValue } from 'react';
 import { Search, RefreshCw, Book, FolderOpen, Monitor, Tablet, BookOpen, Edit3 } from 'lucide-react';
 import { BookMetadata, AppSettings } from '../types';
 import { formatSize } from '../shared/format';
-import { filterBooks } from '../features/library/filter';
+import { filterBooks, formatChips, isEditable } from '../features/library/filter';
+import type { FormatInfo } from '../types';
 
 interface LibraryViewProps {
   books: BookMetadata[];
+  formats: FormatInfo[];
   settings: AppSettings;
   loading: boolean;
   mode: 'local' | 'kindle';
@@ -18,15 +20,14 @@ interface LibraryViewProps {
 
 interface BookCardProps {
   book: BookMetadata;
+  canEdit: boolean;
   isSyncing: boolean;
   onOpen: (book: BookMetadata) => void;
   onEdit: (book: BookMetadata) => void;
   onSync: (book: BookMetadata) => void;
 }
 
-const BookCard = React.memo<BookCardProps>(({ book, isSyncing, onOpen, onEdit, onSync }) => {
-  const isEditable = ['md', 'txt', 'markdown'].includes(book.format.toLowerCase());
-
+const BookCard = React.memo<BookCardProps>(({ book, canEdit, isSyncing, onOpen, onEdit, onSync }) => {
   return (
     <div
       style={{ contain: 'content' }}
@@ -82,13 +83,13 @@ const BookCard = React.memo<BookCardProps>(({ book, isSyncing, onOpen, onEdit, o
             <span>Đọc sách</span>
           </button>
 
-          {isEditable && (
+          {canEdit && (
             <button
               onClick={(e) => {
                 e.stopPropagation();
                 onEdit(book);
               }}
-              className="w-full py-1.5 px-3 rounded-lg bg-bg-lighter hover:bg-[#2a4338] border border-accent/60 text-fg-strong font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors duration-100"
+              className="w-full py-1.5 px-3 rounded-lg bg-bg-lighter hover:bg-accent/20 border border-accent/60 text-fg-strong font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors duration-100"
               title="Chỉnh sửa trực tiếp file này trong Kareader"
             >
               <Edit3 className="w-3.5 h-3.5 text-emerald-400" />
@@ -127,7 +128,7 @@ const BookCard = React.memo<BookCardProps>(({ book, isSyncing, onOpen, onEdit, o
         <div className="flex items-center justify-between text-[10px] text-muted font-mono mt-2 pt-2 border-t border-accent/15">
           <span>{formatSize(book.size_bytes)}</span>
           <div className="flex items-center gap-1.5">
-            {isEditable && (
+            {canEdit && (
               <button
                 onClick={(e) => {
                   e.stopPropagation();
@@ -151,6 +152,7 @@ const BookCard = React.memo<BookCardProps>(({ book, isSyncing, onOpen, onEdit, o
 
 export const LibraryView: React.FC<LibraryViewProps> = ({
   books,
+  formats,
   settings,
   loading,
   mode,
@@ -172,6 +174,9 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     () => filterBooks(books, deferredSearch, selectedFormat),
     [books, deferredSearch, selectedFormat]
   );
+
+  // Chip lọc sinh từ bảng định dạng + sách đang có, không hardcode danh sách.
+  const chips = useMemo(() => formatChips(books, formats), [books, formats]);
 
   // Handle sync single book to Kindle
   const handleSyncBook = async (book: BookMetadata) => {
@@ -223,7 +228,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
         {/* Format Chips */}
         <div className="flex items-center gap-1.5">
-          {['all', 'epub', 'md', 'pdf', 'cbz', 'txt'].map((fmt) => (
+          {chips.map((fmt) => (
             <button
               key={fmt}
               onClick={() => setSelectedFormat(fmt)}
@@ -278,6 +283,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               <BookCard
                 key={book.id}
                 book={book}
+                canEdit={isEditable(book, formats)}
                 isSyncing={syncingId === book.id}
                 onOpen={onOpenBook}
                 onEdit={onEditBook}
