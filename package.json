@@ -13,7 +13,8 @@
     "check:layers": "bash scripts/check-layers.sh",
     "verify": "bash scripts/verify.sh",
     "verify:full": "bash scripts/verify.sh --full",
-    "test:fe": "node --test --experimental-strip-types tests-fe/"
+    "test:fe": "node --test --experimental-strip-types tests-fe/",
+    "test:fe:components": "node --test --experimental-strip-types --import ./tests-fe/_tsx-register.mjs tests-fe/tocDrawer.test.tsx"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.1",

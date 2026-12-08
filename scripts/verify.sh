@@ -52,8 +52,15 @@ run "Hợp đồng IPC Rust <-> TS" python3 scripts/check-ipc-contract.py
 run "TypeScript" npx tsc -b --force
 run "Frontend build" npx vite build
 
-# 4b. Logic frontend thuần (không cần bundler/DOM)
-run "Frontend logic tests" node --test --experimental-strip-types tests-fe/
+# 4b. Logic frontend thuần (không cần bundler/DOM).
+#     .tsx bị loại khỏi lượt này: node không đọc được JSX (lượt 4c lo).
+run "Frontend logic tests" node --test --experimental-strip-types tests-fe/*.test.ts
+
+# 4c. Component render (react-dom/server + esbuild có sẵn, không cần cài thêm).
+#     Bắt được lớp lỗi mà test logic không thấy: hàm chọn đúng nhưng component
+#     không dùng kết quả đó.
+run "Frontend component tests" \
+  node --test --experimental-strip-types --import ./tests-fe/_tsx-register.mjs tests-fe/*.test.tsx
 
 # 5. Rust
 run "Rust tests" cargo test --manifest-path src-tauri/Cargo.toml --lib
