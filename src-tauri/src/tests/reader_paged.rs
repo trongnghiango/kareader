@@ -186,3 +186,55 @@ fn char_flow_formats_have_no_page_src() {
     let _ = fs::remove_file(&p);
     });
 }
+#[test]
+fn char_pdf_toc_uses_real_outlines_when_present() {
+    // Trước khi sửa: mọi PDF trả toc = "Trang 1..N", nên mục lục có sẵn trong
+    // tệp bị bỏ qua. Fixture trong thư viện có 6 outline thật.
+    with_reader_session_slot(|| {
+        if let Some(path) = resolve_test_file("3D LAB_HOP DONG GIA CONG NGUYEN NGOC PHONG.pdf") {
+            let s = open_book_reader_blocking(path).unwrap();
+            assert!(
+                s.toc.iter().any(|i| i.title.starts_with("Điều ")),
+                "phải dùng mục lục thật của tệp: {:?}",
+                s.toc.iter().map(|i| i.title.clone()).collect::<Vec<_>>()
+            );
+            assert!(
+                s.toc.iter().all(|i| i.chapter_index < s.total_chapters),
+                "chỉ số trang phải nằm trong 0..total_chapters"
+            );
+            assert!(
+                s.toc.iter().all(|i| i.anchor.is_none()),
+                "PDF không có anchor: nó chuyển trang, không cuộn"
+            );
+        }
+    });
+}
+
+#[test]
+fn char_pdf_toc_falls_back_when_outlines_missing() {
+    // PDF không có outline vẫn phải có mục lục đủ trang để bấm sang trang khác.
+    let pages = crate::features::reader::pdf::toc_from(&[], 3);
+    assert_eq!(
+        pages.iter().map(|i| i.title.as_str()).collect::<Vec<_>>(),
+        vec!["Trang 1", "Trang 2", "Trang 3"]
+    );
+    assert_eq!(
+        pages.iter().map(|i| i.chapter_index).collect::<Vec<_>>(),
+        vec![0, 1, 2]
+    );
+}
+
+#[test]
+fn char_pdf_toc_from_outlines_uses_one_based_pages() {
+    // qpdf trả `destpageposfrom1`; chỉ số nội bộ của reader là 0-based.
+    let outlines = vec![("Bìa".to_string(), 1usize), ("Chương 2".to_string(), 3usize)];
+    let toc = crate::features::reader::pdf::toc_from(&outlines, 10);
+    assert_eq!(
+        toc.iter().map(|i| i.title.as_str()).collect::<Vec<_>>(),
+        vec!["Bìa", "Chương 2"]
+    );
+    assert_eq!(
+        toc.iter().map(|i| i.chapter_index).collect::<Vec<_>>(),
+        vec![0, 2]
+    );
+}

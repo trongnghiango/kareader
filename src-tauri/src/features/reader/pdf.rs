@@ -31,14 +31,8 @@ pub struct PdfOpen {
 pub fn open(path: &Path) -> Result<PdfOpen, String> {
     let (title, author, total_pages) = crate::shared::pdf::info(path);
 
-    let mut toc = Vec::new();
-    for i in 0..total_pages {
-        toc.push(ReaderTocItem {
-            title: format!("Trang {}", i + 1),
-            chapter_index: i,
-            anchor: None,
-        });
-    }
+    let outlines = super::pdf_outline::get(path, total_pages);
+    let toc = toc_from(&outlines, total_pages);
 
     // Render sẵn trang đầu ở DPI hiển thị để lần vẽ đầu tiên không phải chờ.
     ensure_rendered(path, 1, total_pages)?;
@@ -51,6 +45,32 @@ pub fn open(path: &Path) -> Result<PdfOpen, String> {
         toc,
         first_page_src,
     })
+}
+
+/// Dựng mục lục từ outline của tệp, rơi về `Trang 1..N` khi không có.
+///
+/// `outlines` dùng số trang **1-based** (đúng như `qpdf` trả); `chapter_index`
+/// của reader là **0-based**. PDF không có mục lục là chuyện bình thường — khi đó
+/// mỗi trang là một mục, giữ nguyên hành vi cũ.
+pub fn toc_from(outlines: &[(String, usize)], total_pages: usize) -> Vec<ReaderTocItem> {
+    if !outlines.is_empty() {
+        return outlines
+            .iter()
+            .filter(|(_, page)| (1..=total_pages).contains(page))
+            .map(|(title, page)| ReaderTocItem {
+                title: title.clone(),
+                chapter_index: page - 1,
+                anchor: None,
+            })
+            .collect();
+    }
+    (0..total_pages)
+        .map(|i| ReaderTocItem {
+            title: format!("Trang {}", i + 1),
+            chapter_index: i,
+            anchor: None,
+        })
+        .collect()
 }
 
 pub fn chapter(path: &Path, chapter_index: usize) -> Result<ReaderChapter, String> {
