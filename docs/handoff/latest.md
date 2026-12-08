@@ -1,143 +1,165 @@
-# Handoff: Kareader — after the feature-first refactor + security hardening
+# Context Handoff — markdown TOC anchors done; PDF outline is next
 
 ## Focus
 
-Bàn giao trạng thái repo sau một đợt refactor lớn (29 nhát cắt): tách kiến trúc
-feature-first cả hai phía, bỏ dead code, tối ưu hiệu năng đo được, vá nhóm bảo mật,
-thêm gate tự động. Session mới tiếp nhận để (a) chạy kiểm thủ công phần UI mà máy
-không kiểm được, (b) chọn việc tiếp theo trong danh sách tuỳ chọn.
+Mục lục của tài liệu Markdown đã cuộn đúng tới heading. Việc kế tiếp: **mục lục PDF
+thật** — hiện mọi PDF đều hiện `Trang 1..N` thay vì mục lục trong tệp.
 
 ## Handoff reason
 
-`phase-complete` — toàn bộ 6 tiêu chí Definition of Done đã xanh, gate xanh, `main`
-đã push và đồng bộ với `origin/main`. Việc còn lại là kiểm thủ công và các mở rộng
-tuỳ chọn, không phải nợ kỹ thuật.
+`phase-complete`
 
 ## Repo state
 
-- **Branch**: `main`
-- **HEAD**: `f7ec08c` — `refactor(tauri): shrink lib.rs back under 400 with a run_blocking helper`
-- **origin/main**: `f7ec08c` (đã push, không còn commit treo)
-- **Working tree**: sạch (`git status --short` rỗng)
-- **Lưu ý lịch sử**: hash của các commit trong đợt refactor khác với hash mà session
-  trước đã tạo (ví dụ `021442d` → nay là `f7ec08c`). Nội dung không đổi
-  (`git diff 021442d..HEAD` rỗng). Nếu thấy tài liệu cũ nhắc hash khác, đối chiếu theo
-  commit message chứ không theo hash.
+- **Branch**: `main` — ahead 2, behind 0 vs upstream
+- **HEAD**: `618720ee694ad0f2e05c2f833c50bad29332bd59` — `fix(reader): make the markdown table of contents scroll to the heading`
+- **Tree SHA**: `fecb67c3d081fe236f7538496fe71467a0ec9721`
+- **Dirty**: `clean` (sau commit handoff này)
 
 ## State
 
-Repo đã ở trạng thái "clean" theo định nghĩa đo được: không file nguồn nào quá 400
-dòng (lớn nhất `src-tauri/src/lib.rs` 382), 4 luật kiến trúc L1–L4 được enforce trong
-`pnpm build`, 46 test Rust + 12 test logic frontend, clippy `-D warnings` sạch, và
-một gate 9 bước (`scripts/verify.sh`) mà CI gọi đúng script đó. Nhóm bảo mật của
-audit đã đóng: sanitize HTML + CSP chặt + bỏ `tauri-plugin-fs` + host key TOFU +
-mật khẩu tách `secrets.json` 0600 + chặn gửi file ngoài thư viện. Điều **chưa** làm:
-kiểm thủ công UI (IME tiếng Việt, tab Thư viện, reader, export) — xem Next steps.
+Hai commit chưa push (ahead 2). Reader đã có: bảng định dạng duy nhất, lớp chữ PDF,
+comic viewer, ảnh markdown, mở tệp theo đường dẫn, và mục lục markdown cuộn tới
+heading. Gate xanh: 113 test Rust + 31 test FE, clippy 0 warning, release build có
+`--features custom-protocol` OK. 0 file nguồn quá 400 dòng (lớn nhất
+`src-tauri/src/lib.rs` 346, `src/App.tsx` 339, `markdown.rs` 322), 0 màu hex ngoài
+`src/features/reader/theme.ts`.
+
+## Contract & Invariants
+
+- **Một bảng định dạng duy nhất**: `src-tauri/src/shared/formats.rs` (`FORMATS`) là nơi
+  duy nhất liệt kê đuôi file — thêm định dạng ở chỗ khác thì chips lọc, hộp thoại mở tệp
+  và nhánh dispatch lệch nhau (đã từng làm `mobi` bị đọc như txt).
+- **Một cửa dispatch**: `src-tauri/src/features/reader/dispatch.rs` là nơi duy nhất quyết
+  định đuôi file → adapter — dựng lại chuỗi `if ext == …` trong `lib.rs` thì đuôi lạ rơi
+  ngầm về txt.
+- **Chỉ `src/shared/ipc.ts` gọi `invoke`** (luật L1, enforced trong `pnpm build`) — vi phạm
+  thì `scripts/check-layers.sh` exit 1.
+- **Feature không import feature** (L2, cả hai phía) — vi phạm thì gate đỏ.
+- **Service Rust không spawn subprocess, không biết Tauri** (L4) — vi phạm thì gate đỏ.
+- **URL `book://` không chứa đường dẫn tệp**, chỉ `kind` + chỉ số
+  (`book://localhost/cbz/0`, `/pdf/1`, `/rel/0`) — vi phạm thì một EPUB/CBZ/.md độc hại
+  đọc được file ngoài sách đang mở.
+- **Ảnh tương đối của .md sống trong phiên đọc** (`Session::Md`), không ở bảng toàn cục
+  thứ hai — dựng lại bảng thứ hai thì suite flaky (đã xảy ra, 2/10 lần đỏ).
+- **PDF đếm trang từ 1 trong `page_src`, CBZ đếm từ 0**; frontend dùng `page_src` do Rust
+  trả, không tự suy từ `format` + số trang — vi phạm thì lệch một trang ở đúng một định dạng.
+- **`ReaderTocItem.anchor` là `Option<String>`**: chỉ markdown điền, và giá trị phải trùng
+  `id` của heading trong `chapter_html`. `chapter_index` của .md giữ nguyên 0 — đừng đổi
+  nghĩa trường dùng chung này, EPUB/CBZ/PDF dùng nó làm chỉ số thật.
+- **Slug heading cấp cho MỌI heading kể cả h4–h6** (chúng vẫn có `id` trong HTML); chỉ
+  h1–h3 lên mục lục. Slug bỏ dấu tiếng Việt, lowercase, ký tự lạ → `-`, trùng thì
+  `-1`/`-2`.
+- **Sanitizer chỉ giữ `id` trên `h1`–`h6`**, không mở `id` cho mọi thẻ — mở rộng thì tài
+  liệu độc hại đè được id của phần tử giao diện.
+- **`send_book_to_kindle` chỉ nhận tệp trong thư viện** (`path_guard::ensure_inside`) —
+  mở rộng quyền đọc không được mở rộng quyền gửi.
+- **Build release phải có `--features custom-protocol`** — thiếu thì binary tải
+  `localhost:1420` và cửa sổ chỉ hiện `Connection refused`; test Rust không bắt được.
 
 ## Verification
 
-Lần chạy cuối (2026-11-29 08:15, trên `main`): **PASS toàn bộ**.
-
-```bash
-cd /home/ka/Repos/github.com/trongnghiango/omawrite-reader
-pnpm verify          # ~15 s: L1-L4, Cargo feature, hợp đồng IPC, tsc, vite, 12 test FE, 46 test Rust, clippy
-pnpm verify:full     # thêm release build (~1-2 phút) — bắt lỗi "binary không nhúng frontend"
-```
-
-Kết quả: `VERIFY: OK`, `IPC CONTRACT: OK (16 command, 39 tham số)`, `46 passed`,
-`ℹ pass 12`, clippy 0 warning.
-
-Một điều bắt buộc khi build tay:
-`cargo build --release --features custom-protocol`. Thiếu feature này binary tải
-`devUrl` (`localhost:1420`) và cửa sổ chỉ hiện `Connection refused` — lỗi này đã xảy
-ra thật và 46 test Rust **không** bắt được (chúng không mở webview).
+- **Last known result**: `PASS` — `bash scripts/verify.sh --full` trên HEAD
+- **Re-verify command**: `bash scripts/verify.sh` (8 bước, ~15 s); `bash scripts/verify.sh --full`
+  thêm release build (~1–2 phút)
+- Số liệu lần chạy cuối: `LAYERS: OK`, `IPC CONTRACT: OK (20 command, 42 tham số)`,
+  `tsc` OK, `vite build` OK, `ℹ pass 31` (FE), `113 passed` (Rust), clippy 0 warning,
+  release build OK.
+- **Not run this session**: probe UI thật cho mục lục markdown. `wtype` gõ vào editor
+  thay vì kích hoạt shortcut, `hyprctl dispatch` bản này dùng cú pháp Lua, không có
+  `/dev/input`, `gdbus` không thấy WebKit — xem `docs/testing/smoke-test.md`.
+  5 bước smoke tay khác cũng chưa có kết quả.
 
 ## Constraints
 
-- **Không** đổi hợp đồng IPC mà không chạy `pnpm verify` (script `check-ipc-contract.py`
-  so tên command + tham số Rust ↔ `src/shared/ipc.ts`).
-- **Không** để tồn tại 2 đường song song cho cùng một việc quá 1 commit — đây chính là
-  thứ đã giết lần refactor trước (`src/core/**` sống song song 5 ngày rồi mục).
-- **Không** hardcode màu mới trong TSX: dùng token (`bg-bg`, `text-fg`, `border-accent/30`).
-  Ngoại lệ có chủ ý: `src/features/reader/theme.ts` (4 palette đọc sách) và
-  `src/components/editor/extensions/theme.ts` (màu syntax CodeMirror).
-- **Không** thêm dependency frontend qua `pnpm add` trong môi trường sandbox
-  (store read-only); test FE dùng `node --test --experimental-strip-types`.
-- `CARGO_HOME` trong sandbox phải trỏ `./.cargo-home` (registry thật read-only).
-  `verify.sh` tự làm việc này nếu thư mục tồn tại; CI không có nó nên không ảnh hưởng.
+- Không đổi hợp đồng IPC mà không chạy `python3 scripts/check-ipc-contract.py` cùng commit.
+- Không hardcode màu mới trong TSX; ngoại lệ duy nhất là `src/features/reader/theme.ts` và
+  `src/components/editor/extensions/theme.ts`.
+- Không để tồn tại 2 đường song song cho cùng một việc quá 1 commit.
+- Trong sandbox: `CARGO_HOME=$PWD/.cargo-home` (verify.sh tự làm), không dùng `pnpm add`
+  (store read-only), test FE bằng `node --test --experimental-strip-types`.
+- Sandbox chặn ghi `~/.config` và `~/.local/share/kareader/books` (read-only); muốn nạp
+  sách vào thư viện hay chạy app thật phải xin quyền ngoài sandbox.
+- Cross-reference commit theo commit message, KHÔNG theo hash (hash đã bị viết lại một lần).
 
 ## Risk context
 
-Risk tier: **Tier 2** — đã refactor toàn diện tầng Editor/Reader và tầng IPC; thay đổi
-không thể revert từng phần nhỏ nếu không dùng `git revert -m 1 20ed88f` (merge commit)
-hoặc revert theo commit đơn lẻ. Không có schema DB, không có dữ liệu người dùng bị
-di trú ngoài việc tách mật khẩu SSH sang `secrets.json`.
+- **Current operation**: Tier 1 — cây sạch, mọi thay đổi đã commit, không có migration dữ liệu.
+- **Next risky operation**: parse `qpdf --json` cho mục lục PDF — `outlines[]` có thể rỗng,
+  lồng nhau, hoặc trỏ `destpageposfrom1` ngoài biên; phải giữ fallback `Trang 1..N` và
+  không để một PDF lỗi làm hỏng việc mở sách.
 
 ## Artifacts
 
-| Loại | Đường dẫn |
-|---|---|
-| Audit gốc (26/11) | `docs/audit/2026-11-26-codebase-audit.md` |
-| Audit lại + scorecard (29/11) | `docs/audit/2026-11-29-recheck.md` |
-| Spec kiến trúc + 4 luật + 6 bài tập | `docs/architecture/LEARNING-MAP.md` |
-| Roadmap + Definition of Done | `docs/roadmap.md` |
-| Checklist smoke test tay (14 bước) | `docs/testing/smoke-test.md` |
-| Gate | `scripts/verify.sh`, `scripts/check-layers.sh`, `scripts/check-ipc-contract.py` |
-| CI | `.github/workflows/ci.yml` |
-| Merge commit của đợt refactor | `20ed88f` |
+- `docs/architecture/LEARNING-MAP.md` — 4 luật L1–L4 + bản đồ thư mục đích.
+- `docs/roadmap.md` — Definition of Done 6 tiêu chí (phần số liệu đã lỗi thời).
+- `docs/testing/smoke-test.md` — 14 bước kiểm tay + kỹ thuật probe `win.eval()`.
+- `scripts/verify.sh`, `scripts/check-layers.sh`, `scripts/check-ipc-contract.py` — gate.
+- `docs/audit/2026-11-29-recheck.md` — audit gần nhất kèm scorecard.
 
 ## Decisions
 
-Không có `.agents/memory/decisions.json` trong repo; các quyết định dưới đây được
-ghi lại trong commit message + tài liệu:
+- **Feature-first 2 tầng, không DI container**: bằng chứng lịch sử là `src/core/**` 885 dòng
+  chưa từng được nối dây; trừu tượng chỉ tạo khi có ≥2 implementation thật.
+- **`ErrorCode` chỉ ở biên giới command**: 40 chữ ký `Result<_, String>` bên trong giữ
+  nguyên vì đổi chúng không đem lại lợi ích cho người dùng.
+- **Frontend không tự khai báo danh sách định dạng**: đọc `list_formats` từ Rust.
+- **PDF render theo bề rộng hiển thị, không theo DPI cố định**: 110 dpi cố định cho ra
+  73 dpi hiệu dụng trên cột đọc 720 px.
+- **Lớp chữ PDF phủ trong suốt thay vì engine render thật**: `pdftotext` có sẵn, 58 ms/trang;
+  pdfium nặng ~20 MB, mupdf là AGPL.
+- **`tauri-specta` vẫn hoãn**: chỉ có bản RC, cần ~2h migrate, và `check-ipc-contract.py`
+  đã bắt được lớp lỗi tên tham số.
+- **Mục lục PDF lấy từ `qpdf --json`**: trả `outlines[].destpageposfrom1` + `title`
+  (đã kiểm trên PDF 16 trang trong thư viện), nên không cần thêm crate `lopdf`.
+- **Slug heading tự viết bảng bỏ dấu thay vì thêm crate**: `unicode-normalization` không có
+  trong registry sandbox, và NFD không tách được `đ`.
+- **Gom heading bằng event của pulldown-cmark, không quét dòng**: quét dòng cũ bắt cả
+  `# ` trong khối code thành mục lục giả.
 
-1. **Không dùng "full clean architecture"** (DI container, microkernel, registry cho 1
-   impl). Bằng chứng: `src/core/**` 885 dòng từng được dựng ở `8cc8c6a` và không bao
-   giờ được nối dây; chính commit đó làm `App.tsx` tăng 84 dòng. Chọn feature-first
-   2 tầng (command → service → adapter) + `shared/`.
-2. **`tauri-specta` bị hoãn**: chỉ có bản `2.0.0-rc.29`, cần ~2h migrate, và chỉ thêm
-   kiểm tra *kiểu* so với linter hiện có. Thay bằng `scripts/check-ipc-contract.py`.
-3. **A3 (`AppError`) chỉ làm ở biên giới command.** 42 chữ ký `Result<_, String>` bên
-   trong service giữ nguyên — đổi chúng chỉ thay đổi nội bộ, không ai thấy lợi ích.
-4. **Theme**: 3 tông Omarchy không cấp (`fg-strong`, `fg-dim`, `accent-hover`) suy ra
-   bằng `color-mix` ⇒ giá trị mặc định lệch vài % so với hex cũ, đổi lấy việc chúng
-   đi theo theme.
-5. **Index thư viện** (C3) có giới hạn 8 MB: vượt thì không ghi và log, vì entry chứa
-   cover data URL. Bỏ giới hạn cần cache cover ra file riêng.
+## Dead ends (Do NOT retry)
+
+- Prefetch trang CBZ — zip read đo được 2,35 ms/trang, không phải nút thắt.
+- Bảng toàn cục riêng cho ảnh markdown — hai ô `static` hai khoá làm suite flaky 2/10 lần.
+- `mutool show <file> outline` — `mutool` không có trên máy, dùng `qpdf --json` thay thế.
+- Probe UI bằng `wtype`/`hyprctl dispatch` — `wtype` chèn ký tự vào editor thay vì kích hoạt
+  shortcut, `hyprctl` bản này dùng cú pháp Lua khác, không có `/dev/input`, `gdbus` không
+  thấy WebKit.
 
 ## Next steps
 
-1. **Kiểm thủ công 5 bước** trong `docs/testing/smoke-test.md` (máy không làm được):
-   gõ tiếng Việt Fcitx5 trong editor · mở tab Thư viện (F2) · mở EPUB/CBZ/PDF trong
-   reader (ảnh `book://`, chuyển chương) · Export EPUB ra Desktop (bug B1 cũ) ·
-   `ls -l ~/.config/kareader/` phải là `-rw-------` sau khi chạy app ngoài sandbox.
-2. Nếu có bước đỏ: sửa trước mọi việc khác. Gate hiện **không** phủ UI runtime.
-3. Tuỳ chọn, xếp theo giá trị/công:
-   - Theme cho CodeMirror (markdown highlight vẫn dùng palette riêng) — ~1h.
-   - `i18n`: string tiếng Việt đang rải trong JSX — ~4h.
-   - Mobile build: hiện bị chặn bởi shellout Linux (`pdftoppm`, `pdfinfo`, `fc-list`).
-   - 4 npm dep không dùng (`clsx`, `tailwind-merge`, `@tauri-apps/plugin-fs`,
-     `@lezer/markdown`): cần `pnpm remove` ngoài sandbox.
+1. **Ready-to-Execute**
+   - **Target files**: `src-tauri/src/features/reader/pdf.rs`, `src-tauri/src/shared/pdf.rs`
+   - **Action**: đọc `qpdf --json <file>` lấy `outlines[]` (`title` + `destpageposfrom1`),
+     dựng `ReaderTocItem` với `chapter_index = destpageposfrom1 - 1` và `anchor: None`;
+     giữ nguyên fallback `Trang 1..N` khi PDF không có outline, hoặc khi `qpdf` lỗi/thiếu.
+     Bỏ qua mục có `destpageposfrom1` ngoài `1..=total_pages`.
+   - **Verify command**: `bash scripts/verify.sh` — kỳ vọng `IPC CONTRACT: OK (20 command,
+     42 tham số)` và `VERIFY: OK`; thêm test khẳng định PDF có outline trả đúng tiêu đề và
+     chỉ số trang, PDF không outline vẫn trả `Trang 1..N`.
+   - **Risk Tier**: Tier 2 (gọi subprocess + ảnh hưởng định dạng đang chạy được).
+2. Chế độ xem 2 trang cạnh nhau cho CBZ; `src/features/reader/comicView.ts` đã có
+   `ComicFit`/`stepPage`/`canStep` để mở rộng.
+3. Thêm token `--success`/`--danger` vào `src/index.css` rồi thay 32 class palette
+   (`text-emerald-400`, `bg-rose-500`, …) đang rải trong 7 file TSX.
+4. Gỡ 4 npm dep chết (`clsx`, `tailwind-merge`, `@tauri-apps/plugin-fs`, `@lezer/markdown`)
+   — cần `pnpm remove` **ngoài sandbox**.
 
 ## Blockers
 
-- **Không có blocker kỹ thuật.**
-- Lỗi SSH config của máy (`/etc/ssh/ssh_config.d/20-omarchy-keepalive.conf` thuộc
-  `nobody:nobody`) đã được xử lý trong lúc session trước kết thúc — `main` đã push
-  thành công. Nếu push lại fail với `Bad owner or permissions`, chạy
-  `sudo chown root:root /etc/ssh/ssh_config.d/*.conf` rồi `sudo chmod 644` các file đó.
-- Chưa xác nhận được `~/.config/kareader/*` đã về `0600` trên máy thật (home read-only
-  trong sandbox). Unit test đã chứng minh hàm `restrict_permissions` cho ra `0600`.
+- 2 commit (`feat(reader): give markdown headings stable anchor ids`,
+  `fix(reader): make the markdown table of contents scroll to the heading`) chưa push;
+  chờ người dùng xác nhận trước khi `git push origin main`.
+- 5 bước smoke tay chưa có kết quả từ người dùng; gate tự động không phủ UI runtime. Cụ thể
+  mục lục markdown mới chỉ có test tự động, chưa có bằng chứng chụp màn hình sau khi bấm.
+- `~/Desktop` không tồn tại trên máy này (`xdg-user-dir DESKTOP` trả `/home/ka/`), nên
+  bước smoke "export ra Desktop" phải kiểm bằng một thư mục thật bất kỳ.
 
 ## Prior handoff
 
-`docs/handoff/2026-10-28-141600_handoff-kual-extension-installer.md`
-(đang là nội dung của `latest.md` trước khi ghi file này).
+`docs/handoff/2026-12-08-234151_handoff-md-toc-and-pdf-outline.md`
 
 ## Suggested skills
 
-| Skill | Vì sao |
-|---|---|
-| `ka-test` | Bước 1 là kiểm thủ công; skill này giúp biến các bước tay thành test có thể chạy lại (nếu muốn đi xa hơn) |
-| `ka-debug` | Nếu một bước smoke đỏ, cần tái hiện trước khi sửa thay vì đoán |
-| `ka-fe` | Nếu tiếp tục các mục tuỳ chọn phía frontend (theme CodeMirror, i18n) |
+- `ka-be` — bước 1 chạm Rust (`pdf.rs`, subprocess `qpdf`).
+- `ka-test` — bước 1 cần test cho cả nhánh có outline và nhánh fallback.
