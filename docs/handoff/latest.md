@@ -30,13 +30,14 @@ Không còn commit treo. Reader đã có: bảng định dạng duy nhất, lớ
 ảnh markdown, mở tệp theo đường dẫn, mục lục markdown cuộn tới heading và đánh dấu mục
 đang đọc, mục lục PDF đọc outline thật từ `qpdf --json`.
 
-Gate xanh: **118 test Rust + 39 test FE**, clippy 0 warning, release build có
+Gate xanh: **118 test Rust + 39 test logic FE + 7 test component FE**, clippy 0 warning, release build có
 `--features custom-protocol` OK. 0 file nguồn quá 400 dòng (lớn nhất
 `src/features/reader/ReaderView.tsx` 362, `src-tauri/src/lib.rs` 346, `src/App.tsx` 339),
 0 màu hex ngoài `src/features/reader/theme.ts`.
 
-Toàn bộ test FE là **logic thuần** (`tests-fe/`, `node --test`). Không có test render
-component nào — xem Blockers.
+Test FE có hai tầng: **39 test logic thuần** (`tests-fe/*.test.ts`) và **7 test render
+component** (`tests-fe/*.test.tsx`) chạy qua harness esbuild + `react-dom/server` — không
+cần `vitest`/`jsdom`/`pnpm add`. Harness **không có DOM**, nên không kiểm được cuộn/bấm.
 
 ## Contract & Invariants
 
@@ -82,7 +83,7 @@ component nào — xem Blockers.
 - **Re-verify command**: `bash scripts/verify.sh` (8 bước, ~15 s); `bash scripts/verify.sh --full`
   thêm release build (~1–2 phút)
 - Số liệu lần chạy cuối: `LAYERS: OK`, `IPC CONTRACT: OK (20 command, 42 tham số)`,
-  `tsc` OK, `vite build` OK, `ℹ pass 39` (FE), `118 passed` (Rust), clippy 0 warning,
+  `tsc` OK, `vite build` OK, `ℹ pass 39` (logic FE) + `ℹ pass 7` (component FE), `118 passed` (Rust), clippy 0 warning,
   release build OK.
 - **Chưa chạy**: toàn bộ kiểm UI bằng mắt (14 bước trong `docs/testing/smoke-test.md`).
   Cụ thể chưa ai xác nhận: mục lục .md cuộn đúng tới heading, mục đang đọc được đánh dấu,
@@ -116,6 +117,8 @@ component nào — xem Blockers.
 - `docs/testing/smoke-test.md` — 14 bước kiểm tay + kỹ thuật probe `win.eval()`.
 - `scripts/verify.sh`, `scripts/check-layers.sh`, `scripts/check-ipc-contract.py` — gate.
 - `src-tauri/src/features/reader/pdf_outline.rs` — adapter duy nhất biết `qpdf`.
+- `tests-fe/_tsx-loader.mjs` + `_tsx-register.mjs` — harness render .tsx (esbuild có sẵn,
+  tìm theo glob để không gãy khi vite nâng version).
 - `src/features/reader/toc.ts` — `tocClickTarget`, `tocActiveIndex`, `activeAnchorFrom`
   (thuần, test trong `tests-fe/tocAnchor*.test.ts`, `tocActive*.test.ts`).
 - `docs/audit/2026-11-29-recheck.md` — audit gần nhất kèm scorecard.
@@ -165,8 +168,8 @@ component nào — xem Blockers.
      chạy tay; kiểm UI bằng `grim -g "$(hyprctl clients -j | jq -r '.[] | select(.class=="kareader") | "\(.at[0]),\(.at[1]) \(.size[0])x\(.size[1])"' | head -1)" ui.png`
      rồi **mở ảnh xem**, không dựa vào "process còn sống".
    - **Risk Tier**: Tier 1 (không đổi code).
-2. Nếu 3 luồng trên đúng: thêm test component (`vitest` + `@testing-library/react`) để
-   chúng không hồi quy — cần `pnpm add -D` **ngoài sandbox**.
+2. Mở rộng harness render cho các component còn lại (`ReaderHeader`, popover style, toast)
+   — cùng khuôn `tests-fe/tocDrawer.test.tsx`, không cần cài thêm gì.
 3. Chế độ xem 2 trang cạnh nhau cho CBZ; `src/features/reader/comicView.ts` đã có
    `ComicFit`/`stepPage`/`canStep` để mở rộng.
 4. Thêm token `--success`/`--danger` vào `src/index.css` rồi thay 32 class palette
@@ -176,10 +179,10 @@ component nào — xem Blockers.
 
 ## Blockers
 
-- **Không có bằng chứng UI runtime cho bất kỳ tính năng mục lục nào.** 39 test FE đều là
-  logic thuần; 0 test render component. Agent không tự bấm/gõ được (wtype, hyprctl Lua,
-  /dev/input, gdbus — chi tiết trong `docs/testing/smoke-test.md`). Cần người dùng chạy
-  bước 1 và chụp màn hình.
+- **Không có bằng chứng UI runtime** — harness render không có DOM nên không kiểm được
+  cuộn/bấm; agent cũng không tự điều khiển được app (wtype, hyprctl Lua, /dev/input,
+  gdbus — chi tiết trong `docs/testing/smoke-test.md`). Cần người dùng chạy bước 1 và
+  chụp màn hình.
 - `~/Desktop` không tồn tại trên máy này (`xdg-user-dir DESKTOP` trả `/home/ka/`), nên
   bước smoke "export ra Desktop" phải kiểm bằng một thư mục thật bất kỳ.
 

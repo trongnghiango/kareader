@@ -114,13 +114,15 @@ dựng một nhánh smoke trong `setup` gọi thẳng logic (như mục `win.eva
 | Tên tham số IPC (loại bug B1) | ✅ đã có `scripts/check-ipc-contract.py` trong gate; sai tên thành lỗi build |
 | Sai **kiểu** tham số (number vs string) | chưa có; cần `tauri-specta` (RC) — xem roadmap |
 | Logic thuần trong FE (stats, toc, điều kiện rescan) | ✅ đã tách ra `features/*/*.ts` + test bằng `node --test --experimental-strip-types` (Node 26, không cần cài gì) — 39 test |
-| Render component (TOC, popover, toast) | `vitest` + `@testing-library/react` (cần `pnpm add -D`, hiện bị chặn bởi pnpm store read-only) |
+| Render component (markup, không phải hành vi) | ✅ `tests-fe/tocDrawer.test.tsx` qua `react-dom/server` + esbuild có sẵn — 7 test, chạy trong gate (bước 4c). **Không** cần `vitest`/`jsdom`/`pnpm add`. |
+| Hành vi cần DOM thật (cuộn, bấm, focus) | Vẫn phải kiểm tay trong webview: harness render không có DOM. `jsdom` sẽ chỉ kiểm lại jsdom, không kiểm WebKitGTK. |
 | Reader với sách lớn thật (100 MB, 500 chương) | Đo bằng release build + `Instant::now()` trong bench test |
 
 ## Trạng thái tự động hiện tại
 
 `cargo test --lib`: **118 test**, 0,5s, không cần mạng / không cần đọc `~/.config`.
-Thêm **39 test logic frontend** (`node --test --experimental-strip-types tests-fe/`).
+Thêm **39 test logic frontend** (`node --test --experimental-strip-types tests-fe/*.test.ts`)
+và **7 test render component** (`tests-fe/*.test.tsx`, chạy qua `tests-fe/_tsx-register.mjs`).
 
 - `tests/reader_md.rs`: hợp đồng md/txt — ảnh tương đối, sanitize, mục lục + anchor.
 - `tests/reader_paged.rs`: epub/cbz/pdf, mục lục PDF thật và fallback `Trang 1..N`.
