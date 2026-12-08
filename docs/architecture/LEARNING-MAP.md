@@ -120,9 +120,12 @@ Hai lựa chọn:
 | Cách | Sinh ra | Diệt được | Giá |
 |---|---|---|---|
 | `ts-rs` | `types.gen.ts` từ `#[derive(TS)]` trên struct | DTO lệch (B1) | 1 crate, chạy `cargo test` để export |
-| `tauri-specta` | DTO **+ wrapper `invoke` có kiểu** cho 16 command | B1 + sai tên command + sai shape arg | 1 crate, 1 bước codegen, generated code vào git |
+| `tauri-specta` | DTO **+ wrapper `invoke` có kiểu** cho 20 command | B1 + sai tên command + sai shape arg | 1 crate, 1 bước codegen, generated code vào git |
 
-Khuyến nghị `tauri-specta`: nó xoá luôn chữ `invoke` khỏi tay người viết, nên `shared/ipc.ts` chỉ còn là re-export. Với 16 command thì mức đánh đổi này rất rẻ, và nó biến "quên sửa 1 trong 2 phía" từ bug runtime thành lỗi build.
+Khuyến nghị `tauri-specta`: nó xoá luôn chữ `invoke` khỏi tay người viết, nên `shared/ipc.ts` chỉ còn là re-export. Với 20 command thì mức đánh đổi này rất rẻ, và nó biến "quên sửa 1 trong 2 phía" từ bug runtime thành lỗi build.
+
+> Trạng thái 2026-12: **vẫn hoãn**. `tauri-specta` chỉ có bản RC, và
+> `scripts/check-ipc-contract.py` đã bắt được lớp lỗi tên tham số trong gate.
 
 ### 2d. Ngưỡng **không** nên vượt (over-engineering cũng là nợ)
 

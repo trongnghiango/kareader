@@ -1,9 +1,11 @@
-# Context Handoff — markdown TOC anchors done; PDF outline is next
+# Context Handoff — TOC hoàn tất cả markdown và PDF; kiểm UI thật là việc kế tiếp
 
 ## Focus
 
-Mục lục của tài liệu Markdown đã cuộn đúng tới heading. Việc kế tiếp: **mục lục PDF
-thật** — hiện mọi PDF đều hiện `Trang 1..N` thay vì mục lục trong tệp.
+Mục lục đã dùng được ở cả hai định dạng: .md cuộn tới heading và đánh dấu mục đang đọc,
+PDF đọc outline thật từ `qpdf --json`. Việc kế tiếp không phải viết thêm tính năng mà là
+**kiểm UI thật** — phần này chưa từng được chứng minh bằng mắt, và agent không tự bấm/gõ
+được (xem Blockers).
 
 ## Handoff reason
 
@@ -11,19 +13,30 @@ thật** — hiện mọi PDF đều hiện `Trang 1..N` thay vì mục lục tr
 
 ## Repo state
 
-- **Branch**: `main` — ahead 2, behind 0 vs upstream
-- **HEAD**: `618720ee694ad0f2e05c2f833c50bad29332bd59` — `fix(reader): make the markdown table of contents scroll to the heading`
-- **Tree SHA**: `fecb67c3d081fe236f7538496fe71467a0ec9721`
+- **Branch**: `main` — ahead 0, behind 0 vs upstream
+- **HEAD**: `2454b34c252b1437bf7a6a7ffad0a9c10977f8e6` — `fix(reader): highlight the section actually being read`
+- **Tree SHA**: `41595110ffd260dceb4c3238ee438a00ee254490`
 - **Dirty**: `clean` (sau commit handoff này)
+
+> **Đọc kỹ dòng Tree SHA**: giá trị trên là của `2454b34`, tức commit ngay **trước**
+> commit chứa chính file handoff này. Commit handoff chỉ thêm/sửa file trong
+> `docs/handoff/` nên `git rev-parse HEAD^{tree}` ở HEAD hiện tại **sẽ khác** — đó không
+> phải DIVERGED. Muốn kiểm cây thật: `git diff --stat 2454b34 HEAD` phải chỉ có file
+> trong `docs/`.
 
 ## State
 
-Hai commit chưa push (ahead 2). Reader đã có: bảng định dạng duy nhất, lớp chữ PDF,
-comic viewer, ảnh markdown, mở tệp theo đường dẫn, và mục lục markdown cuộn tới
-heading. Gate xanh: 113 test Rust + 31 test FE, clippy 0 warning, release build có
+Không còn commit treo. Reader đã có: bảng định dạng duy nhất, lớp chữ PDF, comic viewer,
+ảnh markdown, mở tệp theo đường dẫn, mục lục markdown cuộn tới heading và đánh dấu mục
+đang đọc, mục lục PDF đọc outline thật từ `qpdf --json`.
+
+Gate xanh: **118 test Rust + 39 test FE**, clippy 0 warning, release build có
 `--features custom-protocol` OK. 0 file nguồn quá 400 dòng (lớn nhất
-`src-tauri/src/lib.rs` 346, `src/App.tsx` 339, `markdown.rs` 322), 0 màu hex ngoài
-`src/features/reader/theme.ts`.
+`src/features/reader/ReaderView.tsx` 362, `src-tauri/src/lib.rs` 346, `src/App.tsx` 339),
+0 màu hex ngoài `src/features/reader/theme.ts`.
+
+Toàn bộ test FE là **logic thuần** (`tests-fe/`, `node --test`). Không có test render
+component nào — xem Blockers.
 
 ## Contract & Invariants
 
@@ -50,6 +63,12 @@ heading. Gate xanh: 113 test Rust + 31 test FE, clippy 0 warning, release build 
 - **Slug heading cấp cho MỌI heading kể cả h4–h6** (chúng vẫn có `id` trong HTML); chỉ
   h1–h3 lên mục lục. Slug bỏ dấu tiếng Việt, lowercase, ký tự lạ → `-`, trùng thì
   `-1`/`-2`.
+- **Mục lục PDF = outline của tệp, không phải danh sách trang**: `pdf_outline::get` trả
+  số trang **1-based**, `pdf::toc_from` đổi sang **0-based**; rỗng thì rơi về `Trang 1..N`.
+  Trộn hai hệ đếm là lỗi lệch một trang.
+- **Mục lục đang đọc**: .md chọn theo `activeAnchor` (`activeAnchorFrom` = heading cuối cùng
+  đã qua mép trên khung), định dạng phân trang chọn theo `chapter_index`. Anchor lạ phải
+  rơi về `chapter_index`, không được làm sáng mục đầu.
 - **Sanitizer chỉ giữ `id` trên `h1`–`h6`**, không mở `id` cho mọi thẻ — mở rộng thì tài
   liệu độc hại đè được id của phần tử giao diện.
 - **`send_book_to_kindle` chỉ nhận tệp trong thư viện** (`path_guard::ensure_inside`) —
@@ -59,16 +78,17 @@ heading. Gate xanh: 113 test Rust + 31 test FE, clippy 0 warning, release build 
 
 ## Verification
 
-- **Last known result**: `PASS` — `bash scripts/verify.sh --full` trên HEAD
+- **Last known result**: `PASS` — `bash scripts/verify.sh --full`
 - **Re-verify command**: `bash scripts/verify.sh` (8 bước, ~15 s); `bash scripts/verify.sh --full`
   thêm release build (~1–2 phút)
 - Số liệu lần chạy cuối: `LAYERS: OK`, `IPC CONTRACT: OK (20 command, 42 tham số)`,
-  `tsc` OK, `vite build` OK, `ℹ pass 31` (FE), `113 passed` (Rust), clippy 0 warning,
+  `tsc` OK, `vite build` OK, `ℹ pass 39` (FE), `118 passed` (Rust), clippy 0 warning,
   release build OK.
-- **Not run this session**: probe UI thật cho mục lục markdown. `wtype` gõ vào editor
-  thay vì kích hoạt shortcut, `hyprctl dispatch` bản này dùng cú pháp Lua, không có
-  `/dev/input`, `gdbus` không thấy WebKit — xem `docs/testing/smoke-test.md`.
-  5 bước smoke tay khác cũng chưa có kết quả.
+- **Chưa chạy**: toàn bộ kiểm UI bằng mắt (14 bước trong `docs/testing/smoke-test.md`).
+  Cụ thể chưa ai xác nhận: mục lục .md cuộn đúng tới heading, mục đang đọc được đánh dấu,
+  mục lục PDF hiện 12 dòng "Điều 1..Điều 6" thay vì "Trang 1..16".
+- **Đã thử và không được**: điều khiển app bằng `wtype` / `hyprctl` từ agent. Chi tiết
+  trong `docs/testing/smoke-test.md` mục "Gõ phím / bấm chuột trong agent KHÔNG đáng tin".
 
 ## Constraints
 
@@ -95,6 +115,9 @@ heading. Gate xanh: 113 test Rust + 31 test FE, clippy 0 warning, release build 
 - `docs/roadmap.md` — Definition of Done 6 tiêu chí (phần số liệu đã lỗi thời).
 - `docs/testing/smoke-test.md` — 14 bước kiểm tay + kỹ thuật probe `win.eval()`.
 - `scripts/verify.sh`, `scripts/check-layers.sh`, `scripts/check-ipc-contract.py` — gate.
+- `src-tauri/src/features/reader/pdf_outline.rs` — adapter duy nhất biết `qpdf`.
+- `src/features/reader/toc.ts` — `tocClickTarget`, `tocActiveIndex`, `activeAnchorFrom`
+  (thuần, test trong `tests-fe/tocAnchor*.test.ts`, `tocActive*.test.ts`).
 - `docs/audit/2026-11-29-recheck.md` — audit gần nhất kèm scorecard.
 
 ## Decisions
@@ -110,8 +133,10 @@ heading. Gate xanh: 113 test Rust + 31 test FE, clippy 0 warning, release build 
   pdfium nặng ~20 MB, mupdf là AGPL.
 - **`tauri-specta` vẫn hoãn**: chỉ có bản RC, cần ~2h migrate, và `check-ipc-contract.py`
   đã bắt được lớp lỗi tên tham số.
-- **Mục lục PDF lấy từ `qpdf --json`**: trả `outlines[].destpageposfrom1` + `title`
-  (đã kiểm trên PDF 16 trang trong thư viện), nên không cần thêm crate `lopdf`.
+- **Mục lục PDF lấy từ `qpdf --json`**: `outlines[].title` + `destpageposfrom1`, đi cả
+  `kids` lồng nhau (đo trên PDF 16 trang: 12 mục), nên không cần crate `lopdf`.
+  `qpdf` thiếu/hỏng **không trả lỗi** — rơi về `Trang 1..N`, vì không có mục lục là
+  chuyện bình thường và người dùng vẫn phải đọc được sách.
 - **Slug heading tự viết bảng bỏ dấu thay vì thêm crate**: `unicode-normalization` không có
   trong registry sandbox, và NFD không tách được `đ`.
 - **Gom heading bằng event của pulldown-cmark, không quét dòng**: quét dòng cũ bắt cả
@@ -122,44 +147,48 @@ heading. Gate xanh: 113 test Rust + 31 test FE, clippy 0 warning, release build 
 - Prefetch trang CBZ — zip read đo được 2,35 ms/trang, không phải nút thắt.
 - Bảng toàn cục riêng cho ảnh markdown — hai ô `static` hai khoá làm suite flaky 2/10 lần.
 - `mutool show <file> outline` — `mutool` không có trên máy, dùng `qpdf --json` thay thế.
-- Probe UI bằng `wtype`/`hyprctl dispatch` — `wtype` chèn ký tự vào editor thay vì kích hoạt
-  shortcut, `hyprctl` bản này dùng cú pháp Lua khác, không có `/dev/input`, `gdbus` không
-  thấy WebKit.
+- Điều khiển UI từ agent bằng `wtype`/`hyprctl`/`gdbus` — `wtype` gõ vào cửa sổ đang focus
+  (có thể là app khác), `hyprctl` bản này chạy Lua và `hl.dsp.focus`/`window.focus` không
+  nhận selector cửa sổ, không có `/dev/input`, `gdbus` không thấy phiên WebKit.
 
 ## Next steps
 
 1. **Ready-to-Execute**
-   - **Target files**: `src-tauri/src/features/reader/pdf.rs`, `src-tauri/src/shared/pdf.rs`
-   - **Action**: đọc `qpdf --json <file>` lấy `outlines[]` (`title` + `destpageposfrom1`),
-     dựng `ReaderTocItem` với `chapter_index = destpageposfrom1 - 1` và `anchor: None`;
-     giữ nguyên fallback `Trang 1..N` khi PDF không có outline, hoặc khi `qpdf` lỗi/thiếu.
-     Bỏ qua mục có `destpageposfrom1` ngoài `1..=total_pages`.
-   - **Verify command**: `bash scripts/verify.sh` — kỳ vọng `IPC CONTRACT: OK (20 command,
-     42 tham số)` và `VERIFY: OK`; thêm test khẳng định PDF có outline trả đúng tiêu đề và
-     chỉ số trang, PDF không outline vẫn trả `Trang 1..N`.
-   - **Risk Tier**: Tier 2 (gọi subprocess + ảnh hưởng định dạng đang chạy được).
-2. Chế độ xem 2 trang cạnh nhau cho CBZ; `src/features/reader/comicView.ts` đã có
+   - **Target files**: không sửa file nguồn. Chạy `docs/testing/smoke-test.md` bằng tay.
+   - **Action**: dựng bản release rồi xác nhận 3 luồng mục lục chưa từng được nhìn bằng mắt:
+     (a) mở `~/.local/share/kareader/books/Ghi-chep-2026-10-26.md`, bấm `t`, chọn mục thứ 4
+     → phải cuộn tới "3. Lỗ hổng số 2", không phải về đầu; (b) cuộn tay trong tài liệu đó →
+     mục lục phải đổi mục đang sáng theo heading đi qua mép trên; (c) mở
+     `3D LAB_HOP DONG ... .pdf`, bấm `t` → mục lục phải là 12 dòng "Điều 1..Điều 6 /
+     ĐẠI DIỆN BÊN A / BÊN B", không phải "Trang 1..16". Chụp màn hình làm bằng chứng.
+   - **Verify command**: `bash scripts/verify.sh --full` phải ra `VERIFY: OK` trước khi
+     chạy tay; kiểm UI bằng `grim -g "$(hyprctl clients -j | jq -r '.[] | select(.class=="kareader") | "\(.at[0]),\(.at[1]) \(.size[0])x\(.size[1])"' | head -1)" ui.png`
+     rồi **mở ảnh xem**, không dựa vào "process còn sống".
+   - **Risk Tier**: Tier 1 (không đổi code).
+2. Nếu 3 luồng trên đúng: thêm test component (`vitest` + `@testing-library/react`) để
+   chúng không hồi quy — cần `pnpm add -D` **ngoài sandbox**.
+3. Chế độ xem 2 trang cạnh nhau cho CBZ; `src/features/reader/comicView.ts` đã có
    `ComicFit`/`stepPage`/`canStep` để mở rộng.
-3. Thêm token `--success`/`--danger` vào `src/index.css` rồi thay 32 class palette
+4. Thêm token `--success`/`--danger` vào `src/index.css` rồi thay 32 class palette
    (`text-emerald-400`, `bg-rose-500`, …) đang rải trong 7 file TSX.
-4. Gỡ 4 npm dep chết (`clsx`, `tailwind-merge`, `@tauri-apps/plugin-fs`, `@lezer/markdown`)
+5. Gỡ 4 npm dep chết (`clsx`, `tailwind-merge`, `@tauri-apps/plugin-fs`, `@lezer/markdown`)
    — cần `pnpm remove` **ngoài sandbox**.
 
 ## Blockers
 
-- 2 commit (`feat(reader): give markdown headings stable anchor ids`,
-  `fix(reader): make the markdown table of contents scroll to the heading`) chưa push;
-  chờ người dùng xác nhận trước khi `git push origin main`.
-- 5 bước smoke tay chưa có kết quả từ người dùng; gate tự động không phủ UI runtime. Cụ thể
-  mục lục markdown mới chỉ có test tự động, chưa có bằng chứng chụp màn hình sau khi bấm.
+- **Không có bằng chứng UI runtime cho bất kỳ tính năng mục lục nào.** 39 test FE đều là
+  logic thuần; 0 test render component. Agent không tự bấm/gõ được (wtype, hyprctl Lua,
+  /dev/input, gdbus — chi tiết trong `docs/testing/smoke-test.md`). Cần người dùng chạy
+  bước 1 và chụp màn hình.
 - `~/Desktop` không tồn tại trên máy này (`xdg-user-dir DESKTOP` trả `/home/ka/`), nên
   bước smoke "export ra Desktop" phải kiểm bằng một thư mục thật bất kỳ.
 
 ## Prior handoff
 
-`docs/handoff/2026-12-08-234151_handoff-md-toc-and-pdf-outline.md`
+`docs/handoff/2026-12-09-002800_handoff-md-toc-anchors-done.md`
 
 ## Suggested skills
 
-- `ka-be` — bước 1 chạm Rust (`pdf.rs`, subprocess `qpdf`).
-- `ka-test` — bước 1 cần test cho cả nhánh có outline và nhánh fallback.
+- `ka-test` — bước 2 cần dựng test component (`vitest`) ngoài sandbox.
+- `ka-fe` — nếu bước 1 phát hiện lỗi ở mục lục/`TocDrawer`.
+- `ka-debug` — nếu mục lục EPUB hỏng (dùng chung `ReaderTocItem`).

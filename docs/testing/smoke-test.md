@@ -100,23 +100,38 @@ dù `withGlobalTauri: true`, nên đừng dùng invoke làm kênh báo kết qu�
 + ảnh chụp. Nhớ gỡ nhánh smoke trước khi commit (`git show HEAD:src-tauri/src/lib.rs`
 là cách sạch nhất để phục hồi).
 
+**Gõ phím / bấm chuột trong agent KHÔNG đáng tin.** Đã thử và thất bại: `wtype` gõ vào
+cửa sổ đang focus (có thể là app khác), `hyprctl` bản này chạy Lua nên
+`hyprctl dispatch focuswindow class:kareader` trả lỗi cú pháp, `hl.dsp.window.focus`
+và `hl.dsp.focus` không nhận selector cửa sổ, không có `/dev/input`, `gdbus` không
+thấy phiên WebKit. Kết luận: các bước cần bấm/gõ phải do người dùng chạy, hoặc phải
+dựng một nhánh smoke trong `setup` gọi thẳng logic (như mục `win.eval()` ở trên).
+
 ## Phần **không** test được bằng tay — cần đầu tư sau
 
 | Thiếu | Cách xử lý |
 |---|---|
 | Tên tham số IPC (loại bug B1) | ✅ đã có `scripts/check-ipc-contract.py` trong gate; sai tên thành lỗi build |
 | Sai **kiểu** tham số (number vs string) | chưa có; cần `tauri-specta` (RC) — xem roadmap |
-| Logic thuần trong FE (stats, toc, điều kiện rescan) | Tách ra `features/*/model.ts` + test bằng `node --test --experimental-strip-types` (Node 26, không cần cài gì) |
+| Logic thuần trong FE (stats, toc, điều kiện rescan) | ✅ đã tách ra `features/*/*.ts` + test bằng `node --test --experimental-strip-types` (Node 26, không cần cài gì) — 39 test |
 | Render component (TOC, popover, toast) | `vitest` + `@testing-library/react` (cần `pnpm add -D`, hiện bị chặn bởi pnpm store read-only) |
 | Reader với sách lớn thật (100 MB, 500 chương) | Đo bằng release build + `Instant::now()` trong bench test |
 
 ## Trạng thái tự động hiện tại
 
-`cargo test --lib`: **21 test**, 0,5s, không cần mạng / không cần đọc `~/.config`.
+`cargo test --lib`: **118 test**, 0,5s, không cần mạng / không cần đọc `~/.config`.
+Thêm **39 test logic frontend** (`node --test --experimental-strip-types tests-fe/`).
 
-- 7 `char_*`: hợp đồng reader cho md/txt/epub/cbz/pdf + export EPUB + `extract_xml_tag`.
-- 3 unit test `features/reader/markdown.rs`.
-- 10 test cũ (gồm 2 test dùng fixture trong thư viện thật nên có thể tự skip trên máy khác).
+- `tests/reader_md.rs`: hợp đồng md/txt — ảnh tương đối, sanitize, mục lục + anchor.
+- `tests/reader_paged.rs`: epub/cbz/pdf, mục lục PDF thật và fallback `Trang 1..N`.
+- `tests/pdf_text_layer.rs`: lớp chữ PDF, cache, render song song.
+- `tests/platform.rs`: config, known_hosts, KUAL, SSH — có 2 fixture trong thư viện thật nên
+  có thể tự skip trên máy khác.
+- Unit test trong module: `markdown.rs` (slug), `shared/pdf.rs` (DPI), `shared/html.rs`
+  (sanitize), `shared/formats.rs`, `pdf_outline.rs` (parse `qpdf --json`).
 - 1 bench `test_bench_scan_library`: in cold/warm, assert cache trả dữ liệu giống hệt.
 
-`cargo clippy --lib`: 2 warning còn lại là `send_markdown` 9 tham số — sẽ hết khi settings vào `tauri::State` (nhát 4.6).
+`cargo clippy --lib`: **0 warning** (`-D warnings` trong gate).
+
+`tests-fe/`: font, format, progress, filter, comicView, tocAnchor, tocActive,
+tocActiveAnchor — toàn logic thuần, không cần bundler hay DOM.

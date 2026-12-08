@@ -7,12 +7,12 @@
 
 | # | Tiêu chí | Lệnh kiểm | Hiện tại |
 |---|---|---|---|
-| 1 | Không file nguồn nào > 400 dòng | `find src src-tauri/src -name '*.rs' -o -name '*.ts*' \| xargs wc -l \| sort -rn \| head` | ✅ max 375 (`lib.rs`; trước 1.509) |
-| 2 | 4 luật L1–L4 xanh | `pnpm check:layers` | ✅ chạy trong `pnpm build` (sau B1+D1) |
-| 3 | 0 warning | `cargo clippy --lib`, `tsc -b` | ✅ 0 clippy / 0 tsc (đạt sau A2) |
-| 4 | `cargo test` ≥ 30 + smoke 5 bước xanh | `cargo test --lib` | ⚠️ **30 test** ✅, smoke startup ✅; 5 bước UI vẫn cần mắt |
-| 5 | 4 command nóng trả `AppError`, không `Result<_, String>` | `grep -n "Result<.*, String>" src-tauri/src/features` | ❌ còn toàn bộ |
-| 6 | `invoke` chỉ tồn tại trong `src/shared/ipc.ts` | `pnpm check:layers` | ✅ 0 chỗ ngoài `ipc.ts` (sau B1) |
+| 1 | Không file nguồn nào > 400 dòng | `find src src-tauri/src \( -name '*.rs' -o -name '*.ts' -o -name '*.tsx' \) \| xargs wc -l \| sort -rn \| head` | ✅ max 362 (`ReaderView.tsx`; `lib.rs` 346) |
+| 2 | 4 luật L1–L4 xanh | `bash scripts/check-layers.sh` | ✅ chạy trong `pnpm build` và trong `verify.sh` |
+| 3 | 0 warning | `cargo clippy --lib`, `tsc -b` | ✅ 0 clippy (`-D warnings`) / 0 tsc |
+| 4 | `cargo test` ≥ 30 + smoke 5 bước xanh | `cargo test --lib` | ✅ **118 test** Rust + **39 test FE**; 5 bước UI vẫn cần mắt |
+| 5 | 4 command nóng trả `AppError`, không `Result<_, String>` | `grep -n "Result<.*, String>" src-tauri/src/features` | ✅ 15 command ở biên giới trả `AppError`; 31 chữ ký `String` bên trong giữ có chủ ý |
+| 6 | `invoke` chỉ tồn tại trong `src/shared/ipc.ts` | `bash scripts/check-layers.sh` | ✅ 0 chỗ ngoài `ipc.ts` |
 
 Đạt 6/6 = xong. Mỗi nhát cắt phải làm xanh thêm ít nhất 1 tiêu chí, không được làm đỏ tiêu chí đã xanh.
 
@@ -20,18 +20,20 @@
 
 | Khu vực | Dòng | Nhận xét |
 |---|--:|---|
-| `src-tauri/src/lib.rs` | **375** | chỉ còn 16 command + `run()` |
-| `features/reader/` | 521 | epub, cbz, pdf, txt, markdown — xong |
+| `src-tauri/src/lib.rs` | **346** | 20 command + `run()` |
+| `features/reader/` | ~1.700 | epub, cbz, pdf, pdf_outline, txt, markdown, assets — xong |
 | `features/library/` | 241 | scan, import, meta, cover — xong |
-| `features/sync/` | 121 | service | 
-| `shared/` | 290 | cache, pdf, sftp |
-| Frontend `src/**` | **4.261** | tất cả file < 400, IPC có lớp, 6 feature hook |
-| — `App.tsx` | 755 | 0 `invoke`, 22 `useState` |
-| — `ReaderView.tsx` | 673 | 12 `useState`, 6 `useEffect` localStorage |
-| — `CornerHUD.tsx` | 626 | 4 popover |
+| `features/sync/` | 121 | service |
+| `shared/` | 290 | cache, pdf, sftp, html, formats |
+| Frontend `src/**` | ~4.400 | tất cả file < 400, IPC có lớp, 9 feature hook |
+| — `ReaderView.tsx` | 362 | mục lục cuộn tới anchor + đánh dấu mục đang đọc |
+| — `App.tsx` | 339 | 0 `invoke` |
 | — `KualInstallModal.tsx` | 317 | 3 màn hình trong 1 return |
 
-**Kết luận:** Rust đã gần sạch về cấu trúc. **Frontend là khoản nợ lớn nhất và duy nhất còn lại**: 67 % dòng FE nằm trong 4 file, 0 test, 23 chỗ gọi IPC rải rác.
+**Kết luận:** cả hai phía đã qua refactor; không file nào quá 400 dòng, `invoke` chỉ nằm
+trong `ipc.ts`. Khoản nợ còn lại là **test component**: 39 test FE đều là logic thuần,
+chưa có test render nào, nên các luồng UI (mục lục cuộn, popover, toast) chỉ kiểm được
+bằng mắt.
 
 ## 2. Việc còn lại — 4 nhóm
 
