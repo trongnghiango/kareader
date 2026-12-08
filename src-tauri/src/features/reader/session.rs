@@ -34,6 +34,10 @@ pub enum Session {
     /// đĩa), nhưng cần nhớ đang mở file nào để phục vụ `book://localhost/pdf/N`.
     Pdf {
         path: PathBuf,
+        /// DPI của trang đã render cho phiên này. `book://localhost/pdf/N` chỉ
+        /// mang số trang (không mang đường dẫn, không mang DPI), nên cửa phục
+        /// vụ ảnh phải đọc DPI từ đây để trả đúng ảnh đã render.
+        dpi: u32,
     },
 }
 
@@ -102,11 +106,12 @@ pub fn cbz_page(
     }
 }
 
-/// Lưu phiên PDF (chỉ cần đường dẫn để protocol biết render file nào).
-pub fn store_pdf(path: &Path) {
+/// Lưu phiên PDF kèm DPI đã render.
+pub fn store_pdf_at(path: &Path, dpi: u32) {
     if let Ok(mut guard) = slot().lock() {
         *guard = Some(Session::Pdf {
             path: path.to_path_buf(),
+            dpi,
         });
     }
 }
@@ -134,11 +139,11 @@ pub fn current_cbz_page(index: usize) -> Option<Result<(Vec<u8>, &'static str), 
     }
 }
 
-/// Đường dẫn PDF đang mở (nếu phiên hiện tại là PDF).
-pub fn current_pdf_path() -> Option<PathBuf> {
+/// Đường dẫn + DPI của PDF đang mở (nếu phiên hiện tại là PDF).
+pub fn current_pdf() -> Option<(PathBuf, u32)> {
     let guard = slot().lock().ok()?;
     match guard.as_ref() {
-        Some(Session::Pdf { path }) => Some(path.clone()),
+        Some(Session::Pdf { path, dpi }) => Some((path.clone(), *dpi)),
         _ => None,
     }
 }

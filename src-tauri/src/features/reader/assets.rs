@@ -24,8 +24,8 @@ pub fn handle(request: Request<Vec<u8>>) -> Response<Vec<u8>> {
             _ => not_found(),
         },
         // Trang PDF đánh số từ 1.
-        "pdf" => match session::current_pdf_path() {
-            Some(p) => match pdf::page_jpeg(&p, index.max(1)) {
+        "pdf" => match session::current_pdf() {
+            Some((p, dpi)) => match pdf::page_jpeg_at(&p, index.max(1), dpi) {
                 Ok(bytes) => image(bytes, "image/jpeg"),
                 Err(_) => not_found(),
             },
