@@ -34,6 +34,7 @@ pub fn open(path: &Path) -> Result<TxtOpen, String> {
         toc: vec![ReaderTocItem {
             title: "Toàn bộ tài liệu".to_string(),
             chapter_index: 0,
+            anchor: None,
         }],
         html: paragraphs.join(""),
         raw: content,

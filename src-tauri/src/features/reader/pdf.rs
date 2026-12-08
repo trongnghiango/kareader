@@ -36,6 +36,7 @@ pub fn open(path: &Path) -> Result<PdfOpen, String> {
         toc.push(ReaderTocItem {
             title: format!("Trang {}", i + 1),
             chapter_index: i,
+            anchor: None,
         });
     }
 

@@ -70,6 +70,8 @@ export interface TransferResult {
 export interface ReaderTocItem {
   title: string;
   chapter_index: number;
+  /** `id` của heading trong `chapter_html` (chỉ định dạng cuộn dọc mới có). */
+  anchor?: string | null;
 }
 
 export interface ReaderSession {

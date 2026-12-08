@@ -131,6 +131,10 @@ pub struct TextWord {
 pub struct ReaderTocItem {
     pub title: String,
     pub chapter_index: usize,
+    /// `id` của heading tương ứng trong `chapter_html`, để mục lục cuộn tới đúng
+    /// mục. Chỉ định dạng cuộn dọc mới có (markdown); định dạng phân trang dùng
+    /// `chapter_index`.
+    pub anchor: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

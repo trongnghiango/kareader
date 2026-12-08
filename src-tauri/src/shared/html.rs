@@ -31,6 +31,15 @@ pub fn sanitize(html: &str) -> String {
     builder
         .add_tags(["img", "figure", "figcaption", "hr"])
         .add_tag_attributes("img", ["src", "alt", "width", "height"])
+        // Mục lục của .md cuộn tới `getElementById(anchor)`, nên heading phải giữ
+        // `id`. Chỉ heading mới được giữ id: gắn id lên mọi thẻ cho phép tài liệu
+        // độc hại đè lên id của chính app (vd. phần tử giao diện).
+        .add_tag_attributes("h1", ["id"])
+        .add_tag_attributes("h2", ["id"])
+        .add_tag_attributes("h3", ["id"])
+        .add_tag_attributes("h4", ["id"])
+        .add_tag_attributes("h5", ["id"])
+        .add_tag_attributes("h6", ["id"])
         .add_url_schemes(schemes);
 
     builder.clean(html).to_string()

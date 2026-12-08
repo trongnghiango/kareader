@@ -175,3 +175,34 @@ fn char_txt_escapes_html() {
     let _ = fs::remove_file(&p);
     });
 }
+
+#[test]
+fn char_md_toc_anchors_point_at_rendered_headings() {
+    // Trước khi sửa: mục lục markdown không cuộn được vì mọi mục trỏ chapter 0.
+    // Nay mỗi mục mang `anchor`, và `id` của heading trong HTML phải trùng nó —
+    // frontend dùng `document.getElementById(anchor)`.
+    with_reader_session_slot(|| {
+    let p = write_temp(
+        "anchors.md",
+        "# Chương A\n\n## Mục B\n\n### Mục C\n\n## Chương A\n",
+    );
+
+    let s = open_book_reader_blocking(p.to_string_lossy().to_string()).unwrap();
+    let anchors: Vec<&str> = s
+        .toc
+        .iter()
+        .map(|i| i.anchor.as_deref().unwrap_or(""))
+        .collect();
+    assert_eq!(anchors, vec!["chuong-a", "muc-b", "muc-c", "chuong-a-1"]);
+    for anchor in anchors {
+        let id_attr = format!("id=\"{anchor}\"");
+        assert!(
+            s.chapter_html.contains(&id_attr),
+            "HTML thiếu id {anchor}: {}",
+            s.chapter_html
+        );
+    }
+
+    let _ = fs::remove_file(&p);
+    });
+}

@@ -40,6 +40,7 @@ pub fn open(path: &Path, fallback_title: &str) -> Result<EpubOpen, String> {
             toc.push(ReaderTocItem {
                 title: format!("Chương {}", i + 1),
                 chapter_index: i,
+                anchor: None,
             });
         }
     }
@@ -125,6 +126,7 @@ fn flatten_toc<R: Read + Seek>(
                 p.label.clone()
             },
             chapter_index: chapter_idx,
+            anchor: None,
         });
         if !p.children.is_empty() {
             flatten_toc(doc, &p.children, list);
