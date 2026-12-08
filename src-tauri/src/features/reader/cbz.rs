@@ -4,6 +4,7 @@
 //! của reader; nhát sau sẽ chuyển sang custom protocol (xem
 //! `docs/audit/2026-11-26-codebase-audit.md`, mục 3.4).
 
+use super::page_order;
 use super::session;
 use crate::{ReaderChapter, ReaderTocItem};
 use std::fs::File;
@@ -13,7 +14,9 @@ use std::path::Path;
 pub struct CbzOpen {
     pub total_pages: usize,
     pub toc: Vec<ReaderTocItem>,
-    pub first_page_html: String,
+    /// URL trang đầu qua `book://` — không còn HTML: trang do ComicCanvas dựng
+    /// thành `<img>` thật để zoom/fit được.
+    pub first_page_src: String,
 }
 
 pub fn open(path: &Path) -> Result<CbzOpen, String> {
@@ -33,7 +36,7 @@ pub fn open(path: &Path) -> Result<CbzOpen, String> {
     }
 
     // Không đọc ảnh ở đây: ảnh do protocol phục vụ khi webview gặp <img>.
-    let html = page_html(0);
+    let first_page_src = page_src(0);
 
     // Giữ phiên: lần sang trang sau không phải mở lại zip + quét tên ảnh.
     session::store_cbz(path, names, archive);
@@ -41,7 +44,7 @@ pub fn open(path: &Path) -> Result<CbzOpen, String> {
     Ok(CbzOpen {
         total_pages,
         toc,
-        first_page_html: html,
+        first_page_src,
     })
 }
 
@@ -51,7 +54,9 @@ pub fn chapter(path: &Path, chapter_index: usize) -> Result<ReaderChapter, Strin
         Ok(ReaderChapter {
             chapter_index: target,
             title: format!("Trang {}/{}", target + 1, names.len()),
-            html: page_html(target),
+            // Paged: nội dung nằm ở `page_src`, không nhét HTML vào đây.
+            html: String::new(),
+            page_src: Some(page_src(target)),
         })
     }) {
         return hit;
@@ -65,23 +70,23 @@ pub fn chapter(path: &Path, chapter_index: usize) -> Result<ReaderChapter, Strin
     if names.get(target_idx).is_none() {
         return Err("Không tìm thấy trang ảnh yêu cầu".to_string());
     }
-    let html = page_html(target_idx);
-
     let chapter = ReaderChapter {
         chapter_index: target_idx,
         title: format!("Trang {}/{}", target_idx + 1, names.len()),
-        html,
+        html: String::new(),
+        page_src: Some(page_src(target_idx)),
     };
     session::store_cbz(path, names, archive);
     Ok(chapter)
 }
 
+/// Kẹp chỉ số trang vào [0, total-1] — xem `page_order::clamp_index`.
+///
+/// Bản cũ trả **trang 0** khi vượt biên, nên bấm "Trang kế" ở trang cuối sẽ
+/// nhảy về bìa — đúng lúc người dùng muốn dừng. Code cũ tự ghi chú lỗi này là
+/// "CHAR-BUG B7" nhưng vẫn giữ hành vi; nay sửa: kẹp về trang cuối.
 fn clamp_page(index: usize, total: usize) -> usize {
-    if index < total {
-        index
-    } else {
-        0
-    }
+    super::page_order::clamp_index(index, total)
 }
 
 fn open_archive(path: &Path) -> Result<zip::ZipArchive<File>, String> {
@@ -102,16 +107,16 @@ fn image_names<R: Read + Seek>(archive: &zip::ZipArchive<R>) -> Vec<String> {
         })
         .map(|s| s.to_string())
         .collect();
-    names.sort();
+    // Thứ tự tự nhiên: page2 trước page10 (xem `page_order.rs`).
+    names = page_order::sort_pages(&names);
     names
 }
 
-/// HTML của một trang. Ảnh được phục vụ qua custom protocol `book://` thay vì
-/// nhét base64 vào HTML: bớt 33 % payload, webview tự cache ảnh, và không phải
-/// decode một chuỗi base64 khổng lồ mỗi lần lật trang.
-fn page_html(index: usize) -> String {
-    format!(
-        r#"<div style="text-align: center; margin: 0 auto; max-width: 100%;"><img src="book://localhost/cbz/{}" style="max-height: 85vh; max-width: 100%; object-fit: contain; border-radius: 6px; box-shadow: 0 4px 20px rgba(0,0,0,0.4); margin: 0 auto;" /></div>"#,
-        index
-    )
+/// URL ảnh của một trang, phục vụ qua custom protocol `book://`.
+///
+/// Không dựng HTML nữa: frontend render `<img>` thật để điều khiển được
+/// zoom/fit, và URL không chứa đường dẫn tệp (chỉ số trang) nên không thể bị
+/// dùng để đọc file ngoài sách đang mở.
+pub fn page_src(index: usize) -> String {
+    format!("book://localhost/cbz/{}", index)
 }

@@ -21,7 +21,8 @@ pub struct PdfOpen {
     pub author: String,
     pub total_pages: usize,
     pub toc: Vec<ReaderTocItem>,
-    pub first_page_html: String,
+    /// URL trang đầu qua `book://` (xem `page_src`).
+    pub first_page_src: String,
 }
 
 pub fn open(path: &Path) -> Result<PdfOpen, String> {
@@ -35,28 +36,32 @@ pub fn open(path: &Path) -> Result<PdfOpen, String> {
         });
     }
 
-    let first_page_html = render_page_html_at(path, 1, total_pages, DEFAULT_DISPLAY_WIDTH_PX, 1.0)?;
+    // Render sẵn trang đầu ở DPI hiển thị để lần vẽ đầu tiên không phải chờ.
+    ensure_rendered(path, 1, total_pages)?;
+    let first_page_src = page_src(1);
 
     Ok(PdfOpen {
         title,
         author,
         total_pages,
         toc,
-        first_page_html,
+        first_page_src,
     })
 }
 
 pub fn chapter(path: &Path, chapter_index: usize) -> Result<ReaderChapter, String> {
     let (_, _, total_pages) = crate::shared::pdf::info(path);
     let target_page = (chapter_index + 1).min(total_pages).max(1);
-    let html = render_page_html_at(path, target_page, total_pages, DEFAULT_DISPLAY_WIDTH_PX, 1.0)?;
+    ensure_rendered(path, target_page, total_pages)?;
 
     Ok(ReaderChapter {
         // Giữ nguyên hành vi cũ: `chapter_index` trả về là index được yêu cầu,
         // còn tiêu đề dùng số trang 1-based.
         chapter_index,
         title: format!("Trang {}/{}", target_page, total_pages),
-        html,
+        // Paged: nội dung nằm ở `page_src`, không nhét HTML vào đây.
+        html: String::new(),
+        page_src: Some(page_src(target_page)),
     })
 }
 
@@ -75,26 +80,17 @@ pub fn dpi_for(path: &Path, display_width_px: f32, device_scale: f32) -> u32 {
     crate::shared::pdf::dpi_for_width(page_w, display_width_px, device_scale)
 }
 
-/// HTML một trang, render ở DPI suy ra từ bề rộng hiển thị.
-pub fn render_page_html_at(
-    path: &Path,
-    page_1_based: usize,
-    total_pages: usize,
-    display_width_px: f32,
-    device_scale: f32,
-) -> Result<String, String> {
-    let dpi = dpi_for(path, display_width_px, device_scale);
-    // Đảm bảo trang đã có trong cache ở đúng DPI; HTML chỉ tham chiếu tới nó.
+/// URL ảnh của một trang (1-based), phục vụ qua custom protocol.
+pub fn page_src(page_1_based: usize) -> String {
+    format!("book://localhost/pdf/{}", page_1_based)
+}
+
+/// Bảo đảm trang đã render vào cache ở DPI phù hợp và ghi nhớ phiên.
+fn ensure_rendered(path: &Path, page_1_based: usize, _total_pages: usize) -> Result<(), String> {
+    let dpi = dpi_for(path, DEFAULT_DISPLAY_WIDTH_PX, 1.0);
     page_jpeg_at(path, page_1_based, dpi)?;
     super::session::store_pdf_at(path, dpi);
-
-    Ok(format!(
-        r#"<div style="text-align: center; margin: 0 auto; max-width: 100%;">
-            <img src="book://localhost/pdf/{}" style="max-height: 85vh; max-width: 100%; object-fit: contain; border-radius: 6px; box-shadow: 0 4px 20px rgba(0,0,0,0.4); margin: 0 auto;" />
-            <div style="font-family: monospace; font-size: 11px; opacity: 0.6; margin-top: 12px;">Trang {} / {}</div>
-        </div>"#,
-        page_1_based, page_1_based, total_pages
-    ))
+    Ok(())
 }
 
 /// Bytes JPEG của một trang, đọc từ cache hoặc render rồi cache lại.

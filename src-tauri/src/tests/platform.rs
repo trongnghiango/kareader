@@ -220,6 +220,10 @@ fn bench_reader_session_cache() {
     // Đo hiệu quả của phiên đọc đang mở (C1): lần đầu mở file, lần sau chỉ đổi
     // chương/trang trong bộ nhớ. Không assert thời gian (máy khác nhau), chỉ in
     // số và khẳng định nội dung không đổi.
+    //
+    // Test này gọi `session::clear()`, nên phải giữ khoá chung — nếu không nó
+    // xoá phiên của test khác đang chạy song song.
+    with_reader_session_slot(|| {
     let epub = resolve_test_file("Ghi chép mới.epub");
     let cbz = resolve_test_file("Sam and Lucky 1 - The Perfect Pet.cbz");
 
@@ -250,6 +254,7 @@ fn bench_reader_session_cache() {
         println!("CBZ page: cold {:?} / warm {:?} (html {} B)", cold, warm, b.html.len());
         assert_eq!(a.html, b.html, "cache không được đổi nội dung trang");
     }
+    });
 }
 
 #[test]

@@ -101,7 +101,8 @@ export const ReaderHeader: React.FC<ReaderHeaderProps> = ({
                 {session.author}
                 {session.total_chapters > 1 && (
                   <span className="ml-2 font-mono">
-                    • Chương {currentChapterIndex + 1}/{session.total_chapters}
+                    • {session.format === 'pdf' || session.format === 'cbz' ? 'Trang' : 'Chương'}{' '}
+                    {currentChapterIndex + 1}/{session.total_chapters}
                   </span>
                 )}
               </p>

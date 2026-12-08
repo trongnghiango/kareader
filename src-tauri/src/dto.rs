@@ -133,7 +133,11 @@ pub struct ReaderSession {
     pub total_chapters: usize,
     pub current_chapter: usize,
     pub toc: Vec<ReaderTocItem>,
+    /// HTML cho định dạng cuộn dọc (md/txt/epub). Rỗng với định dạng paged.
     pub chapter_html: String,
+    /// URL ảnh cho định dạng paged (cbz/pdf), ví dụ `book://localhost/cbz/0`.
+    /// Có trường riêng để frontend không phải đoán URL từ format + số trang.
+    pub page_src: Option<String>,
     pub raw_text: Option<String>,
 }
 
@@ -141,7 +145,10 @@ pub struct ReaderSession {
 pub struct ReaderChapter {
     pub chapter_index: usize,
     pub title: String,
+    /// HTML cho định dạng cuộn dọc; rỗng với paged.
     pub html: String,
+    /// URL ảnh cho định dạng paged (`book://localhost/<kind>/<n>`).
+    pub page_src: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]

@@ -50,6 +50,7 @@ pub fn open(path: &str) -> Result<ReaderSession, String> {
                 current_chapter: 0,
                 toc: book.toc,
                 chapter_html: book.first_chapter_html,
+                page_src: None,
                 raw_text: None,
             })
         }
@@ -64,7 +65,8 @@ pub fn open(path: &str) -> Result<ReaderSession, String> {
                 total_chapters: book.total_pages,
                 current_chapter: 0,
                 toc: book.toc,
-                chapter_html: book.first_page_html,
+                chapter_html: String::new(),
+                page_src: Some(book.first_page_src),
                 raw_text: None,
             })
         }
@@ -79,7 +81,8 @@ pub fn open(path: &str) -> Result<ReaderSession, String> {
                 total_chapters: book.total_pages,
                 current_chapter: 0,
                 toc: book.toc,
-                chapter_html: book.first_page_html,
+                chapter_html: String::new(),
+                page_src: Some(book.first_page_src),
                 raw_text: None,
             })
         }
@@ -96,6 +99,7 @@ pub fn open(path: &str) -> Result<ReaderSession, String> {
                 current_chapter: 0,
                 toc: doc.toc,
                 chapter_html: doc.html,
+                page_src: None,
                 raw_text: Some(content),
             })
         }
@@ -111,6 +115,7 @@ pub fn open(path: &str) -> Result<ReaderSession, String> {
                 current_chapter: 0,
                 toc: doc.toc,
                 chapter_html: doc.html,
+                page_src: None,
                 raw_text: Some(doc.raw),
             })
         }
@@ -132,13 +137,21 @@ pub fn chapter(path: &str, index: usize) -> Result<ReaderChapter, String> {
 
     match spec.ext {
         "epub" => epub::chapter(p, index),
-        "cbz" => cbz::chapter(p, index),
-        "pdf" => pdf::chapter(p, index),
+        "cbz" => cbz::chapter(p, index).map(|mut c| {
+            c.page_src = Some(cbz::page_src(c.chapter_index));
+            c
+        }),
+        // PDF đánh số trang từ 1 trong URL.
+        "pdf" => pdf::chapter(p, index).map(|mut c| {
+            c.page_src = Some(pdf::page_src(c.chapter_index + 1));
+            c
+        }),
         // md/txt: toàn bộ tài liệu là một "chương" duy nhất.
         "md" | "markdown" | "txt" => open(path).map(|s| ReaderChapter {
             chapter_index: 0,
             title: s.title,
             html: s.chapter_html,
+            page_src: None,
         }),
         other => Err(format!("Chưa đọc được .{}", other)),
     }

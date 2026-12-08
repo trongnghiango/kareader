@@ -8,6 +8,7 @@ use std::io::Write;
 
 #[test]
 fn test_epub_reader() {
+    with_reader_session_slot(|| {
     if let Some(path) = resolve_test_file("Ghi chép mới.epub") {
         let res = open_book_reader_blocking(path.clone());
         assert!(res.is_ok(), "Failed to open epub: {:?}", res.err());
@@ -17,13 +18,16 @@ fn test_epub_reader() {
         println!("TOC: {:?}", session.toc);
 
         // CHAR-BUG B7: index vượt biên rơi về chương 0 thay vì lỗi.
+        // Sau khi sửa B7: kẹp về chương cuối, không quay về chương 0.
         let oob = get_book_chapter_blocking(path, 99_999).unwrap();
-        assert_eq!(oob.chapter_index, 0);
+        assert_eq!(oob.chapter_index, session.total_chapters - 1);
     }
+    });
 }
 
 #[test]
 fn test_pdf_reader() {
+    with_reader_session_slot(|| {
     if let Some(path) = resolve_test_file("3D LAB_HOP DONG GIA CONG NGUYEN NGOC PHONG.pdf") {
         let res = open_book_reader_blocking(path.clone());
         assert!(res.is_ok(), "Failed to open pdf: {:?}", res.err());
@@ -32,15 +36,22 @@ fn test_pdf_reader() {
         println!("PDF Total Pages: {}", session.total_chapters);
         assert!(session.total_chapters >= 1);
         assert_eq!(session.format, "pdf");
+        assert_eq!(
+            session.page_src.as_deref(),
+            Some("book://localhost/pdf/1"),
+            "PDF phải trả URL trang qua custom protocol, không nhét HTML"
+        );
         assert!(
-            session.chapter_html.contains("book://localhost/pdf/1"),
-            "ảnh PDF phải phục vụ qua custom protocol: {}",
-            session.chapter_html
+            session.chapter_html.is_empty(),
+            "định dạng paged không dùng chapter_html"
         );
 
         let ch2 = get_book_chapter_blocking(path, 1).unwrap();
         assert_eq!(ch2.chapter_index, 1);
-        assert!(ch2.html.contains("book://localhost/pdf/2"));
+        assert!(
+            ch2.html.is_empty(),
+            "trang PDF không còn dựng HTML; frontend đọc page_src của phiên"
+        );
 
         // Trang đã render phải nằm trong cache để lần sau không chạy pdftoppm lại.
         let cached_pages = fs::read_dir(crate::shared::cache::dir())
@@ -52,6 +63,7 @@ fn test_pdf_reader() {
             .unwrap_or(0);
         assert!(cached_pages >= 1, "phải có ít nhất 1 trang PDF trong cache");
     }
+    });
 }
 
 #[test]
@@ -69,6 +81,7 @@ fn test_txt_reader() {
 
 #[test]
 fn test_cbz_reader() {
+    with_reader_session_slot(|| {
     let test_cbz_path = "/tmp/test_comic.cbz";
     {
         let file = File::create(test_cbz_path).unwrap();
@@ -100,9 +113,17 @@ fn test_cbz_reader() {
     let ch2 = get_book_chapter_blocking(test_cbz_path.to_string(), 1).unwrap();
     assert_eq!(ch2.chapter_index, 1);
     assert!(
-        ch2.html.contains(r#"<img src="book://localhost/cbz/1""#),
-        "ảnh CBZ phải phục vụ qua custom protocol: {}",
-        ch2.html
+        ch2.html.is_empty(),
+        "trang CBZ không còn dựng HTML; frontend dùng book://localhost/cbz/<n>"
+    );
+    assert_eq!(
+        crate::features::reader::cbz::page_src(1),
+        "book://localhost/cbz/1"
+    );
+    assert_eq!(
+        session.page_src.as_deref(),
+        Some("book://localhost/cbz/0"),
+        "phiên CBZ phải trả URL trang đầu"
     );
 
     // Protocol phải trả đúng bytes + MIME cho trang đang mở.
@@ -125,11 +146,47 @@ fn test_cbz_reader() {
         .unwrap();
     assert_eq!(crate::features::reader::assets::handle(req).status(), 404);
 
-    // CHAR-BUG B7: trang vượt biên rơi về trang 0.
-    let oob = get_book_chapter_blocking(test_cbz_path.to_string(), 99).unwrap();
-    assert_eq!(oob.chapter_index, 0);
+    // B7 đã sửa: trang vượt biên **kẹp về trang cuối**, không nhảy về bìa.
+    // (Bản cũ trả 0, nên bấm "Trang kế" ở trang cuối là quay lại bìa.)
+    let last = get_book_chapter_blocking(test_cbz_path.to_string(), 10_000).unwrap();
+    assert_eq!(last.chapter_index, 1, "CBZ test có 2 trang -> kẹp về index 1");
 
     let _ = fs::remove_file(test_cbz_path);
+    });
+}
+
+#[test]
+fn char_paged_src_numbering_is_per_format() {
+    // CBZ đếm trang từ 0, PDF đếm từ 1. Frontend KHÔNG được tự đoán: nó dùng
+    // `page_src` do Rust trả, nếu không sẽ lệch một trang ở đúng một trong hai.
+    with_reader_session_slot(|| {
+    if let Some(path) = resolve_test_file("Sam and Lucky 1 - The Perfect Pet.cbz") {
+        let ch0 = get_book_chapter_blocking(path.clone(), 0).unwrap();
+        assert_eq!(ch0.page_src.as_deref(), Some("book://localhost/cbz/0"));
+        let ch1 = get_book_chapter_blocking(path, 1).unwrap();
+        assert_eq!(ch1.page_src.as_deref(), Some("book://localhost/cbz/1"));
+    }
+
+    if let Some(path) = resolve_test_file("3D LAB_HOP DONG GIA CONG NGUYEN NGOC PHONG.pdf") {
+        let ch0 = get_book_chapter_blocking(path.clone(), 0).unwrap();
+        assert_eq!(ch0.page_src.as_deref(), Some("book://localhost/pdf/1"));
+        let ch1 = get_book_chapter_blocking(path.clone(), 1).unwrap();
+        assert_eq!(ch1.page_src.as_deref(), Some("book://localhost/pdf/2"));
+    }
+    });
+}
+
+#[test]
+fn char_flow_formats_have_no_page_src() {
+    with_reader_session_slot(|| {
+    let p = write_temp("flow.md", "# Tiêu đề\n\nthân\n");
+    let s = open_book_reader_blocking(p.to_string_lossy().to_string()).unwrap();
+    assert!(s.page_src.is_none(), "md không phải định dạng paged");
+    assert!(!s.chapter_html.is_empty(), "md phải có HTML");
+    let ch = get_book_chapter_blocking(p.to_string_lossy().to_string(), 0).unwrap();
+    assert!(ch.page_src.is_none());
+    let _ = fs::remove_file(&p);
+    });
 }
 
 #[test]

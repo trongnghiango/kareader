@@ -72,14 +72,20 @@ export interface ReaderSession {
   total_chapters: number;
   current_chapter: number;
   toc: ReaderTocItem[];
+  /** HTML cho định dạng cuộn dọc (md/txt/epub). Rỗng với định dạng paged. */
   chapter_html: string;
+  /** URL ảnh cho định dạng paged (cbz/pdf), ví dụ `book://localhost/cbz/0`. */
+  page_src?: string | null;
   raw_text?: string | null;
 }
 
 export interface ReaderChapter {
   chapter_index: number;
   title: string;
+  /** Rỗng với định dạng paged — dùng `page_src`. */
   html: string;
+  /** URL ảnh của trang (paged), do Rust quyết định cách đếm. */
+  page_src?: string | null;
 }
 
 export interface EditorDocument {

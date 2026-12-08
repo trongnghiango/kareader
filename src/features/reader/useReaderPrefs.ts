@@ -7,6 +7,7 @@
 
 import { useEffect, useState } from 'react';
 import type { ReaderMaxWidth, ReaderTheme } from './theme';
+import { DEFAULT_COMIC_PREFS, type ComicPrefs } from './comicView';
 
 export interface ReaderPrefs {
   theme: ReaderTheme;
@@ -19,6 +20,9 @@ export interface ReaderPrefs {
   setLineHeight: (v: number) => void;
   maxWidth: ReaderMaxWidth;
   setMaxWidth: (w: ReaderMaxWidth) => void;
+  /** Chế độ đọc truyện tranh/PDF: fit + hướng đọc. */
+  comic: ComicPrefs;
+  setComic: (c: ComicPrefs) => void;
 }
 
 export function useReaderPrefs(): ReaderPrefs {
@@ -58,6 +62,23 @@ export function useReaderPrefs(): ReaderPrefs {
           localStorage.getItem('omawrite_reader_maxwidth')) as any) || 'normal'
       );
     });
+  const [comic, setComic] = useState<ComicPrefs>(() => {
+    try {
+      const raw = localStorage.getItem('kareader_comic_prefs');
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (parsed && (parsed.fit === 'width' || parsed.fit === 'height' || parsed.fit === 'page')) {
+        return { fit: parsed.fit, rightToLeft: Boolean(parsed.rightToLeft) };
+      }
+    } catch {
+      // Giá trị hỏng: rơi về mặc định thay vì làm hỏng cả reader.
+    }
+    return DEFAULT_COMIC_PREFS;
+  });
+
+  useEffect(() => {
+    localStorage.setItem('kareader_comic_prefs', JSON.stringify(comic));
+  }, [comic]);
+
   // Persist: 5 effect riêng để mỗi khoá chỉ ghi khi giá trị của nó đổi.
   useEffect(() => {
     localStorage.setItem('kareader_theme', theme);
@@ -75,5 +96,18 @@ export function useReaderPrefs(): ReaderPrefs {
     localStorage.setItem('kareader_maxwidth', maxWidth);
   }, [maxWidth]);
 
-  return { theme, setTheme, fontSize, setFontSize, fontFamily, setFontFamily, lineHeight, setLineHeight, maxWidth, setMaxWidth };
+  return {
+    theme,
+    setTheme,
+    fontSize,
+    setFontSize,
+    fontFamily,
+    setFontFamily,
+    lineHeight,
+    setLineHeight,
+    maxWidth,
+    setMaxWidth,
+    comic,
+    setComic,
+  };
 }

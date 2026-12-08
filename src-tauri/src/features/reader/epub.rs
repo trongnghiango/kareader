@@ -77,6 +77,7 @@ pub fn chapter(path: &Path, chapter_index: usize) -> Result<ReaderChapter, Strin
             chapter_index: target,
             title: format!("Chương {}/{}", target + 1, total),
             html,
+            page_src: None,
         }
     }) {
         return Ok(hit);
@@ -98,17 +99,15 @@ pub fn chapter(path: &Path, chapter_index: usize) -> Result<ReaderChapter, Strin
         chapter_index: target_idx,
         title: format!("Chương {}/{}", target_idx + 1, num_chapters),
         html,
+        page_src: None,
     };
     session::store_epub(path, num_chapters, doc);
     Ok(chapter)
 }
 
+/// Kẹp chương vào [0, total-1] — xem `page_order::clamp_index`.
 fn clamp_chapter(index: usize, total: usize) -> usize {
-    if index < total {
-        index
-    } else {
-        0
-    }
+    super::page_order::clamp_index(index, total)
 }
 
 

@@ -148,6 +148,20 @@ pub fn current_pdf() -> Option<(PathBuf, u32)> {
     }
 }
 
+/// Khoá tuần tự cho **test**: phiên đọc là một ô toàn cục duy nhất, nên hai
+/// test cùng mở sách sẽ tranh nhau — chạy song song thì lúc xanh lúc đỏ.
+///
+/// Đây không phải khoá cho production (app chỉ đọc một sách tại một thời điểm);
+/// nó tồn tại để test không phụ thuộc thứ tự chạy. Có sẵn từ trước nhưng chỉ
+/// lộ ra khi suite lớn thêm test chạm Cbz/Pdf.
+#[cfg(test)]
+pub fn test_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+    LOCK.get_or_init(|| std::sync::Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
 /// Đóng phiên (dùng cho test và khi cần giải phóng file handle).
 #[allow(dead_code)]
 pub fn clear() {

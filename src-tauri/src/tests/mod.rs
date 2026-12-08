@@ -12,6 +12,16 @@ mod reader;
 use crate::*;
 use std::fs;
 
+/// Chạy một test chạm phiên đọc dưới khoá chung.
+///
+/// Phiên đọc là một ô `static` toàn cục (xem `reader/session.rs`), nên hai test
+/// mở sách song song sẽ đè nhau. Khoá này làm suite tất định mà không phải
+/// `--test-threads=1` cho toàn bộ 79 test.
+pub(crate) fn with_reader_session_slot<T>(f: impl FnOnce() -> T) -> T {
+    let _guard = crate::features::reader::session::test_lock();
+    f()
+}
+
 pub(crate) fn resolve_test_file(filename: &str) -> Option<String> {
     let xdg_path = crate::settings::default_data_dir().join(filename);
     if xdg_path.exists() {

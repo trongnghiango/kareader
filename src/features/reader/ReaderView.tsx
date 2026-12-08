@@ -5,9 +5,11 @@ import { ReaderSession, AppSettings } from '../../types';
 import { ReaderHeader } from './components/ReaderHeader';
 import { TocDrawer } from './components/TocDrawer';
 import { ReaderCss } from './components/ReaderCss';
+import { ComicCanvas } from './components/ComicCanvas';
 import { useReaderPrefs } from './useReaderPrefs';
 import { READER_THEME_STYLES, READER_WIDTH_CLASS } from './theme';
 import { scrollPercent } from './progress';
+import { stepPage } from './comicView';
 
 interface ReaderViewProps {
   session: ReaderSession;
@@ -54,6 +56,15 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   const prefs = useReaderPrefs();
   const scrollRef = useRef<HTMLDivElement>(null);
 
+  // Định dạng "paged" (cbz/pdf) dùng khung ảnh riêng; còn lại cuộn dọc như cũ.
+  // URL trang do Rust trả (`session.page_src` / `chapter.page_src`), KHÔNG đoán
+  // từ format + số trang: PDF đếm từ 1, CBZ đếm từ 0.
+  const isPaged = session.page_src != null;
+
+  // URL ảnh của trang đang xem. Khởi tạo từ phiên; mỗi lần chuyển trang thì
+  // `loadChapter` trả về `page_src` mới và ghi vào state.
+  const [pageSrc, setPageSrc] = useState<string>(session.page_src ?? '');
+
   // Load a chapter by index
   const loadChapter = useCallback(
     async (idx: number) => {
@@ -63,6 +74,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         const res = await getBookChapter(session.path, idx);
         setCurrentChapterIndex(res.chapter_index);
         setChapterHtml(res.html);
+        if (res.page_src) setPageSrc(res.page_src);
         if (scrollRef.current) {
           scrollRef.current.scrollTop = 0;
         }
@@ -76,11 +88,18 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     [session.path, session.total_chapters, storageKey, onNotify]
   );
 
-  // If saved chapter index was different from initial chapter 0, load it
+  // Nạp lại vị trí đã lưu.
+  //
+  // Bản cũ chỉ làm việc này cho `epub`, nhưng con trỏ trang (`currentChapterIndex`)
+  // lại khởi tạo từ `savedPos` cho MỌI định dạng. Hệ quả: mở lại một CBZ dài,
+  // nhãn ghi "Trang 14/14" trong khi màn hình vẫn hiện trang 1 — đúng thứ vừa
+  // thấy khi kiểm tay. Điều kiện đúng là "có nhiều hơn một trang".
   useEffect(() => {
-    if (savedPos?.chapterIndex && savedPos.chapterIndex !== 0 && session.format === 'epub') {
+    if (session.total_chapters > 1 && savedPos?.chapterIndex) {
       loadChapter(savedPos.chapterIndex);
     }
+    // Chỉ chạy một lần cho mỗi phiên: `loadChapter` đổi theo state khác.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Track scroll progress
@@ -101,13 +120,14 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         else if (isZenMode) setIsZenMode(false);
         else onClose();
       } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
-        if (session.total_chapters > 1 && currentChapterIndex > 0) {
-          loadChapter(currentChapterIndex - 1);
-        }
+        // Paged: mũi tên trái = lùi theo hướng đọc (truyện Nhật thì là *tiến*).
+        const delta: 1 | -1 = isPaged && prefs.comic.rightToLeft ? 1 : -1;
+        const next = stepPage(currentChapterIndex, session.total_chapters, delta, false);
+        if (next !== currentChapterIndex) loadChapter(next);
       } else if (e.key === 'ArrowRight' || e.key === 'PageDown') {
-        if (session.total_chapters > 1 && currentChapterIndex < session.total_chapters - 1) {
-          loadChapter(currentChapterIndex + 1);
-        }
+        const delta: 1 | -1 = isPaged && prefs.comic.rightToLeft ? -1 : 1;
+        const next = stepPage(currentChapterIndex, session.total_chapters, delta, false);
+        if (next !== currentChapterIndex) loadChapter(next);
       } else if (e.key === 't' || e.key === 'T') {
         setIsTocOpen((prev) => !prev);
       } else if (e.key === 'z' || e.key === 'Z') {
@@ -121,6 +141,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     isTocOpen,
     isStyleMenuOpen,
     isZenMode,
+    isPaged,
+    prefs.comic.rightToLeft,
     session.total_chapters,
     currentChapterIndex,
     loadChapter,
@@ -200,7 +222,20 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           onScroll={handleScroll}
           className="flex-1 h-full overflow-y-auto overflow-x-hidden flex flex-col items-center p-6 md:p-12 relative"
         >
-          {/* Universal Reader Canvas: EPUB / PDF / CBZ / Markdown / TXT */}
+          {/* Paged (CBZ/PDF): khung ảnh thật, có zoom/fit/hướng đọc. */}
+          {isPaged ? (
+            <div className="w-full h-full">
+              <ComicCanvas
+                src={pageSrc}
+                index={currentChapterIndex}
+                total={session.total_chapters}
+                prefs={prefs.comic}
+                onChangePrefs={prefs.setComic}
+                onNavigate={loadChapter}
+                loading={loadingChapter}
+              />
+            </div>
+          ) : (
           <article
             className={`w-full ${widthClass} transition-all duration-150`}
             style={{
@@ -221,8 +256,9 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               />
             )}
 
-            {/* Bottom Multi-chapter / Multi-page Navigation */}
-            {session.total_chapters > 1 && !loadingChapter && (
+            {/* Bottom Multi-chapter navigation (chỉ cho nội dung cuộn dọc —
+                paged đã có thanh điều khiển riêng ở ComicCanvas). */}
+            {session.total_chapters > 1 && !loadingChapter && !isPaged && (
               <div className="mt-16 pt-8 border-t border-current opacity-30 flex items-center justify-between text-xs font-mono select-none">
                 <button
                   onClick={() => loadChapter(currentChapterIndex - 1)}
@@ -248,6 +284,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               </div>
             )}
           </article>
+          )}
         </div>
       </div>
 

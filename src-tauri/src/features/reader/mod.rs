@@ -5,6 +5,7 @@ pub mod epub;
 pub mod formats;
 pub mod markdown;
 pub mod mime;
+pub mod page_order;
 pub mod pdf;
 pub mod session;
 pub mod txt;
