@@ -1,6 +1,5 @@
 //! Test lớp chữ PDF trên tệp thật trong thư viện (tự skip nếu không có).
 
-use crate::*;
 use super::*;
 
 #[test]

@@ -8,7 +8,9 @@
 
 mod pdf_text_layer;
 mod platform;
-mod reader;
+mod reader_documents;
+mod reader_md;
+mod reader_paged;
 
 use crate::*;
 use std::fs;
