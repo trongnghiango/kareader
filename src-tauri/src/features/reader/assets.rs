@@ -31,6 +31,11 @@ pub fn handle(request: Request<Vec<u8>>) -> Response<Vec<u8>> {
             },
             None => not_found(),
         },
+        // Ảnh tương đối trong một tệp .md đang mở: chỉ số, không phải đường dẫn.
+        "rel" => match session::current_md_asset(index) {
+            Some(Ok((bytes, mime))) => image(bytes, mime),
+            _ => not_found(),
+        },
         _ => not_found(),
     }
 }

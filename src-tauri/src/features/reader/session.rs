@@ -30,6 +30,11 @@ pub enum Session {
         names: Vec<String>,
         archive: Box<zip::ZipArchive<File>>,
     },
+    /// Tài liệu văn bản (md/txt): giữ bảng ảnh tương đối để `book://` phục vụ.
+    ///
+    /// Không giữ `path`: chỉ số ảnh đã đủ để phục vụ, và mọi đường dẫn đều đã
+    /// được canonicalize lúc dựng bảng.
+    Md { files: Vec<PathBuf> },
     /// PDF không giữ file handle: mỗi trang vẫn render qua `pdftoppm` (có cache
     /// đĩa), nhưng cần nhớ đang mở file nào để phục vụ `book://localhost/pdf/N`.
     Pdf {
@@ -113,6 +118,29 @@ pub fn store_pdf_at(path: &Path, dpi: u32) {
             path: path.to_path_buf(),
             dpi,
         });
+    }
+}
+
+/// Lưu phiên văn bản kèm bảng ảnh tương đối (chỉ số → đường dẫn).
+pub fn store_md(files: Vec<PathBuf>) {
+    if let Ok(mut guard) = slot().lock() {
+        *guard = Some(Session::Md { files });
+    }
+}
+
+/// Bytes + MIME của ảnh tương đối thứ `index` trong phiên văn bản đang mở.
+///
+/// Đọc từ phiên chứ không từ bảng riêng: chỉ số chỉ có nghĩa với tài liệu đang
+/// mở, và chỉ có **một** ô toàn cục thì không có chuyện hai bảng lệch nhau.
+pub fn current_md_asset(index: usize) -> Option<Result<(Vec<u8>, &'static str), String>> {
+    let guard = slot().lock().ok()?;
+    match guard.as_ref() {
+        Some(Session::Md { files }) => {
+            Some(super::md_assets::bytes(files, index).ok_or_else(|| {
+                "Không tìm thấy ảnh trong tài liệu này".to_string()
+            }))
+        }
+        _ => None,
     }
 }
 

@@ -4,6 +4,7 @@ pub mod dispatch;
 pub mod epub;
 pub mod formats;
 pub mod markdown;
+pub mod md_assets;
 pub mod mime;
 pub mod page_order;
 pub mod pdf;

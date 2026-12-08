@@ -89,6 +89,12 @@ pub fn open(path: &str) -> Result<ReaderSession, String> {
         "md" | "markdown" => {
             let content = std::fs::read_to_string(p).map_err(|e| e.to_string())?;
             let doc = markdown::parse(&filename, &content);
+            // Ảnh tương đối (`![](./a.png)`) resolve theo thư mục của chính tệp .md.
+            // Bảng chỉ số nằm trong phiên đọc, nên mở tài liệu khác là bảng cũ
+            // biến mất cùng phiên — không có chỉ số nào sống lâu hơn tài liệu.
+            let doc_dir = p.parent().unwrap_or_else(|| std::path::Path::new("."));
+            let rewritten = super::md_assets::rewrite(&doc.html, doc_dir);
+            super::session::store_md(rewritten.files);
             Ok(ReaderSession {
                 path: path.to_string(),
                 filename,
@@ -98,7 +104,7 @@ pub fn open(path: &str) -> Result<ReaderSession, String> {
                 total_chapters: 1,
                 current_chapter: 0,
                 toc: doc.toc,
-                chapter_html: doc.html,
+                chapter_html: rewritten.html,
                 page_src: None,
                 raw_text: Some(content),
             })

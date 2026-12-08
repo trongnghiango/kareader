@@ -22,6 +22,10 @@ pub fn sanitize(html: &str) -> String {
     schemes.insert("https");
     // Ảnh trong EPUB được inline thành data URL (xem reader/epub.rs).
     schemes.insert("data");
+    // Ảnh phục vụ qua custom protocol của app: `book://localhost/<kind>/<n>`.
+    // URL chỉ mang loại + chỉ số, KHÔNG mang đường dẫn tệp, nên một .md độc hại
+    // không thể dùng nó để đọc file ngoài phạm vi (xem reader/assets.rs).
+    schemes.insert("book");
 
     let mut builder = ammonia::Builder::default();
     builder
