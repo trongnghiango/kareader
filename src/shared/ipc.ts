@@ -99,10 +99,6 @@ export const initialDocumentPath = () => invoke<string | null>('initial_document
  */
 export const listFormats = () => invoke<FormatInfo[]>('list_formats');
 
-/** Đuôi file mở được trong editor (md/markdown/txt). */
-export const editableExtensions = (formats: FormatInfo[]) =>
-  formats.filter((f) => f.can_edit).map((f) => f.ext);
-
 /** Đuôi file quét vào thư viện. */
 export const libraryExtensions = (formats: FormatInfo[]) =>
   formats.filter((f) => f.in_library).map((f) => f.ext);
