@@ -2,4 +2,5 @@
 
 pub mod epub_export;
 pub mod io;
+pub mod open_target;
 pub mod service;

@@ -206,6 +206,40 @@ async fn export_markdown_to_epub(
 
 
 
+/// Mở một tệp theo đường dẫn, **không** chép vào thư viện.
+///
+/// Đây là đường vào dùng chung cho menu "Mở tệp", palette `Ctrl+P`, tham số
+/// dòng lệnh và "Open with" của trình quản lý tệp. Trả `OpenTarget` để UI quyết
+/// định mở ở editor hay reader; app không tự quyết thay người dùng.
+#[tauri::command]
+fn open_document(
+    state: tauri::State<'_, AppState>,
+    path: String,
+) -> Result<OpenTarget, AppError> {
+    let settings = state.settings();
+    crate::features::documents::open_target::classify(&path, std::path::Path::new(&settings.local_library_dir))
+        .map_err(AppError::from)
+}
+
+/// Đường dẫn lấy từ dòng lệnh (`kareader ./note.md`), đã dọn một lần lúc khởi
+/// động. UI gọi đúng một lần khi mount để mở tệp người dùng chỉ định.
+fn startup_path() -> Option<String> {
+    static ARG: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    ARG.get_or_init(|| {
+        std::env::args()
+            .skip(1)
+            // Bỏ qua cờ của chính app và cờ Chromium/WebKit hay xuất hiện.
+            .find(|a| !a.starts_with('-'))
+            .filter(|a| std::path::Path::new(a).exists())
+    })
+    .clone()
+}
+
+#[tauri::command]
+fn initial_document_path() -> Option<String> {
+    startup_path()
+}
+
 /// Bảng định dạng là nguồn duy nhất; frontend đọc từ đây thay vì tự liệt kê.
 #[tauri::command]
 fn list_formats() -> Vec<FormatInfo> {
@@ -272,6 +306,8 @@ pub fn run() {
             scan_library,
             export_markdown_to_epub,
             list_formats,
+            open_document,
+            initial_document_path,
             open_book_reader,
             get_book_chapter,
             inspect_kual_zip,

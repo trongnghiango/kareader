@@ -95,6 +95,28 @@ pub struct FormatInfo {
     pub in_library: bool,
 }
 
+/// Kết quả phân loại một đường dẫn để UI quyết định mở ở đâu.
+///
+/// Trước đây mọi đường vào đều là "import vào thư viện" (chép file rồi mở bản
+/// sao). Mở theo đường dẫn thì **không** chép: người dùng mở đúng tệp họ trỏ
+/// tới, kể cả nằm ngoài thư viện.
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct OpenTarget {
+    /// Đường dẫn tuyệt đối đã chuẩn hoá (đã expand `~`).
+    pub path: String,
+    pub filename: String,
+    /// "md" | "txt" | "epub" | "pdf" | "cbz" | ... — đuôi đã chuẩn hoá.
+    pub format: String,
+    /// "flow" | "paged" | "unsupported" — chọn component hiển thị.
+    pub viewer: String,
+    pub can_edit: bool,
+    /// Có nằm trong thư mục thư viện không (chỉ để hiện nhãn, không chặn).
+    pub in_library: bool,
+    pub size_bytes: u64,
+    /// Có trả kèm nội dung text không (chỉ với định dạng sửa được và dưới ngưỡng).
+    pub content: Option<String>,
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct ReaderTocItem {
     pub title: String,

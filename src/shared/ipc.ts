@@ -19,6 +19,7 @@ import type {
   KualInstallResult,
   KualPackageInfo,
   OmarchyTheme,
+  OpenTarget,
   ReaderChapter,
   ReaderSession,
   TransferResult,
@@ -58,6 +59,23 @@ export interface InstallKualInput extends KindleLink {
   zipPath: string;
   preserveDb: boolean;
 }
+
+// --- Mở tệp theo đường dẫn ---
+
+/**
+ * Phân loại một đường dẫn để UI quyết định mở ở đâu. Không chép file.
+ *
+ * Nhận đường dẫn tuyệt đối, tương đối, hoặc bắt đầu bằng `~/`. Trả lỗi có
+ * nghĩa với URL, thư mục, tệp không tồn tại và định dạng chưa hỗ trợ.
+ */
+export const openDocument = (path: string) =>
+  invoke<OpenTarget>('open_document', { path });
+
+/**
+ * Tệp được chỉ định khi khởi động (`kareader ./note.md` hoặc "Open with").
+ * `null` = mở bình thường. UI chỉ gọi một lần lúc mount.
+ */
+export const initialDocumentPath = () => invoke<string | null>('initial_document_path');
 
 // --- Bảng định dạng (nguồn duy nhất) ---
 

@@ -9,6 +9,7 @@ export interface TopLeftMenuProps {
   onTabChange: (tab: 'editor' | 'local' | 'kindle' | 'reader') => void;
   onNewDoc: () => void;
   onOpenFile: () => void;
+  onQuickOpen: () => void;
   onImportFile: () => void;
   onOpenSettings: () => void;
   readingBookTitle?: string | null;
@@ -22,6 +23,7 @@ export const TopLeftMenu: React.FC<TopLeftMenuProps> = ({
   onTabChange,
   onNewDoc,
   onOpenFile,
+  onQuickOpen,
   onImportFile,
   readingBookTitle,
   settings,
@@ -128,6 +130,19 @@ export const TopLeftMenu: React.FC<TopLeftMenuProps> = ({
             </button>
 
             <div className="my-1.5 border-t border-accent/20" />
+
+            {/* Actions: Open by path (Ctrl+P) */}
+            <button
+              onClick={() => {
+                onQuickOpen();
+                onToggle();
+              }}
+              className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-fg-dim hover:text-fg-strong hover:bg-accent/15 transition-all cursor-pointer"
+            >
+              <Compass className="w-3.5 h-3.5 shrink-0" />
+              <span className="flex-1 text-left">Mở theo đường dẫn...</span>
+              <span className="text-[10px] text-muted font-mono">Ctrl+P</span>
+            </button>
 
             {/* Actions: New Doc */}
             <button

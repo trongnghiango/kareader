@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
-import { importFileToLibrary, openBookReader, readTextFile } from './shared/ipc';
+import { importFileToLibrary, initialDocumentPath, openBookReader, openDocument, readTextFile } from './shared/ipc';
+import { QuickOpen } from './features/document/QuickOpen';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { CornerHUD } from './features/hud/CornerHUD';
 import type { EditorViewRef } from './components/EditorView';
@@ -14,7 +15,7 @@ import { KualInstallModal } from './features/kual/KualInstallModal';
 import { useKual } from './features/kual/useKual';
 import { useLibrary } from './features/library/useLibrary';
 import { useDocument } from './features/document/useDocument';
-import { AppSettings, BookMetadata, ReaderSession } from './types';
+import { AppSettings, BookMetadata, OpenTarget, ReaderSession } from './types';
 import { CheckCircle2, AlertCircle, X, Upload } from 'lucide-react';
 
 // CodeMirror 6 + markdown parser ~ nửa bundle. Chỉ tải khi thật sự mở editor
@@ -29,6 +30,7 @@ export const App: React.FC = () => {
   useOmarchyTheme();
 
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isQuickOpen, setIsQuickOpen] = useState(false);
 
   // Font size state
   const [fontSize, setFontSize] = useState<number>(() => {
@@ -80,6 +82,12 @@ export const App: React.FC = () => {
   useEffect(() => {
     // Global shortcuts: F2 or Ctrl+L toggles between Editor and Local Library
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      // Ctrl/Cmd+P: mở tệp theo đường dẫn — hành vi quen thuộc của editor khác.
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'p' || e.key === 'P')) {
+        e.preventDefault();
+        setIsQuickOpen(true);
+        return;
+      }
       if (
         (e.key === 'F2') ||
         ((e.ctrlKey || e.metaKey) && (e.key === 'l' || e.key === 'L'))
@@ -91,6 +99,7 @@ export const App: React.FC = () => {
     window.addEventListener('keydown', handleGlobalKeyDown);
 
     library.refreshLibrary();
+
   }, [library.refreshLibrary]);
 
   // Drag and drop file listener
@@ -117,6 +126,21 @@ export const App: React.FC = () => {
                   return;
                 } catch {
                   // Not a KUAL package, fallback to regular library import
+                }
+              }
+
+              // Kéo-thả MỘT tệp = "mở tệp" (không copy), giống editor khác.
+              // Thả nhiều tệp = nạp cả loạt vào thư viện. Payload drag-drop của
+              // Tauri không mang thông tin phím bổ trợ, nên số tệp là tín hiệu.
+              if (paths.length === 1) {
+                try {
+                  const target = await openDocument(paths[0]);
+                  handleOpenTarget(target);
+                  notify(`Đã mở: ${target.filename}`, 'success');
+                  return;
+                } catch (err: any) {
+                  notify(`Không mở được: ${String(err)}`, 'error');
+                  return;
                 }
               }
 
@@ -203,6 +227,39 @@ export const App: React.FC = () => {
     library.refreshLibrary();
   };
 
+  // Mở tệp theo đường dẫn (palette Ctrl+P, drag-drop, tham số dòng lệnh).
+  // Không chép vào thư viện: mở đúng tệp người dùng trỏ tới.
+  const handleOpenTarget = useCallback(
+    (target: OpenTarget) => {
+      if (target.viewer === 'paged' || (target.viewer === 'flow' && !target.can_edit)) {
+        openBookReader(target.path)
+          .then((session) => {
+            setReadingSession(session);
+            setCurrentTab('reader');
+          })
+          .catch((e: any) => notify(`Không thể mở: ${String(e)}`, 'error'));
+        return;
+      }
+      if (target.content == null) {
+        notify(`Không đọc được nội dung tệp: ${target.filename}`, 'error');
+        return;
+      }
+      doc.openContent(target.path, target.filename, target.content);
+      setCurrentTab('editor');
+    },
+    [doc, notify],
+  );
+
+  // Mở tệp được chỉ định lúc khởi động (`kareader file.md`, "Open with").
+  useEffect(() => {
+    initialDocumentPath()
+      .then((path) => {
+        if (!path) return;
+        return openDocument(path).then(handleOpenTarget);
+      })
+      .catch((e: any) => notify(`Không mở được tệp khởi động: ${String(e)}`, 'error'));
+  }, [handleOpenTarget, notify]);
+
   // Open Book in Reader
   const handleOpenBook = async (book: BookMetadata) => {
     try {
@@ -225,6 +282,7 @@ export const App: React.FC = () => {
         doc={doc.currentDoc}
         onNewDoc={doc.newDoc}
         onOpenFile={doc.openFromDisk}
+        onQuickOpen={() => setIsQuickOpen(true)}
         onImportFile={library.importDialog}
         onSaveDoc={doc.save}
         saving={doc.savingDoc}
@@ -293,6 +351,13 @@ export const App: React.FC = () => {
           />
         )}
       </main>
+
+      <QuickOpen
+        isOpen={isQuickOpen}
+        onClose={() => setIsQuickOpen(false)}
+        onOpened={handleOpenTarget}
+        onNotify={notify}
+      />
 
       {/* Settings Modal */}
       <SettingsModal

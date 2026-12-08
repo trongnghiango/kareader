@@ -7,6 +7,18 @@ export interface FormatInfo {
   in_library: boolean;
 }
 
+/** Kết quả `open_document`: mở tệp theo đường dẫn, không chép vào thư viện. */
+export interface OpenTarget {
+  path: string;
+  filename: string;
+  format: string;
+  viewer: 'flow' | 'paged' | 'unsupported';
+  can_edit: boolean;
+  in_library: boolean;
+  size_bytes: number;
+  content?: string | null;
+}
+
 export interface BookMetadata {
   id: string;
   path: string;

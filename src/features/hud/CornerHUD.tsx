@@ -11,6 +11,7 @@ export interface CornerHUDProps {
   doc: EditorDocument;
   onNewDoc: () => void;
   onOpenFile: () => void;
+  onQuickOpen: () => void;
   onImportFile: () => void;
   onSaveDoc: () => void;
   saving?: boolean;
@@ -45,6 +46,7 @@ export const CornerHUD: React.FC<CornerHUDProps> = ({
   doc,
   onNewDoc,
   onOpenFile,
+  onQuickOpen,
   onImportFile,
   onSaveDoc,
   saving = false,
@@ -136,6 +138,7 @@ export const CornerHUD: React.FC<CornerHUDProps> = ({
         onTabChange={onTabChange}
         onNewDoc={onNewDoc}
         onOpenFile={onOpenFile}
+        onQuickOpen={onQuickOpen}
         onImportFile={onImportFile}
         onOpenSettings={onOpenSettings}
         readingBookTitle={readingBookTitle}
